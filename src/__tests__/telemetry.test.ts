@@ -97,7 +97,7 @@ describe('registerTelemetry', () => {
     const host = hostOf(configureTelemetryHost);
     expect(host.storage).toBeUndefined();
     const report = jest.fn();
-    const stop = host.observeDevice!(report, jest.fn());
+    const stop = host.observeDevice!(report);
     expect(report).toHaveBeenCalledWith({ appState: 'foreground' });
     expect(() => stop?.()).not.toThrow();
   });
@@ -185,10 +185,7 @@ describe('the host device observer', () => {
     mockNative(NativeModules);
     registerTelemetry();
     const report = jest.fn();
-    const stop = hostOf(configureTelemetryHost).observeDevice!(
-      report,
-      jest.fn()
-    );
+    const stop = hostOf(configureTelemetryHost).observeDevice!(report);
     await Promise.resolve();
     expect(report.mock.calls.map((c) => c[0])).toEqual([
       { appState: 'foreground' },
@@ -225,7 +222,7 @@ describe('the host device observer', () => {
     registerTelemetry();
     jest.replaceProperty(Platform, 'OS', 'android');
     const report = jest.fn();
-    hostOf(configureTelemetryHost).observeDevice!(report, jest.fn());
+    hostOf(configureTelemetryHost).observeDevice!(report);
     const onAppState = AppState.addEventListener.mock.calls[0][1];
     onAppState('background');
     expect(report).toHaveBeenLastCalledWith({ appState: 'background' });
@@ -241,7 +238,7 @@ describe('the host device observer', () => {
     mockNative(NativeModules);
     registerTelemetry();
     const report = jest.fn();
-    hostOf(configureTelemetryHost).observeDevice!(report, jest.fn())?.();
+    hostOf(configureTelemetryHost).observeDevice!(report)?.();
     await Promise.resolve();
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith({ appState: 'foreground' });
