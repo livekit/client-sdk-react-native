@@ -16,3 +16,6 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+      # Our own release tool: take each release on the next run.
+      exclude:
+        - "livekit/verwalter"
