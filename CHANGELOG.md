@@ -1,5 +1,14 @@
 # @livekit/react-native
 
+## 3.2.1
+
+### Patch Changes
+
+- Add `setLocalParticipantCryptorEnabled` to `RNE2EEManager`, deprecate `setParticipantCryptorEnabled`, and set up the sender cryptor from the local E2EE setting - [#485](https://github.com/livekit/client-sdk-react-native/pull/485) ([@lukasIO](https://github.com/lukasIO))
+- Report the OS version in client info. React Native sessions previously sent no `os_version` at all, unlike every other mobile SDK, which left React Native traffic unattributable by OS version in server-side telemetry. - [#504](https://github.com/livekit/client-sdk-react-native/pull/504) ([@xianshijing-lk](https://github.com/xianshijing-lk))
+  
+  Require `livekit-client` ^2.26.1, the first release carrying `LiveKitReactNativeInfo.osVersion`. Earlier versions reject the field, so the OS version never reaches the server.
+
 ## 3.2.0
 
 ### Minor Changes
