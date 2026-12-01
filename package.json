@@ -73,7 +73,7 @@
     "@eslint/eslintrc": "^3.3.1",
     "@eslint/js": "^9.35.0",
     "@livekit/react-native-webrtc": "^150.2.0",
-    "@react-native/babel-preset": "0.83.0",
+    "@react-native/babel-preset": "0.88.1",
     "@react-native/eslint-config": "0.83.0",
     "@types/fastestsmallesttextencoderdecoder": "^1.0.0",
     "@types/react": "^19.2.0",
