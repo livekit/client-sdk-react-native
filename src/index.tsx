@@ -101,6 +101,11 @@ function livekitRegisterGlobals() {
   let lkGlobal: LiveKitReactNativeInfo = {
     platform: Platform.OS,
     devicePixelRatio: PixelRatio.get(),
+    // Platform.Version is an API level (number) on Android and an OS version
+    // (string) on iOS, so normalize to a string. livekit-client forwards this as
+    // ClientInfo.os_version; without it React Native sessions report no OS
+    // version at all, unlike every other mobile SDK.
+    osVersion: String(Platform.Version),
   };
 
   // @ts-ignore

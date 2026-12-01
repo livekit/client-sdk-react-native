@@ -1943,12 +1943,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@livekit/protocol@npm:1.50.4":
-  version: 1.50.4
-  resolution: "@livekit/protocol@npm:1.50.4"
+"@livekit/protocol@npm:1.54.2":
+  version: 1.54.2
+  resolution: "@livekit/protocol@npm:1.54.2"
   dependencies:
     "@bufbuild/protobuf": "npm:^1.10.0"
-  checksum: 10/314539aeb0b2e7e638f0458b4992bb30f0885b39b7b25e99ba6650a73c28df3765fabc469122a19b94d373db2d7310671660a0aac80a900b15656db9462fb4d9
+  checksum: 10/158c6ffe1be0e2e3642c03790598ce94b4144edbb413966c4ab4e7e79a17dc44ec58617db290e546a8dd4fb27ea48fa864a56e48f16ef64e3834a3dd2c1b4911
   languageName: node
   linkType: hard
 
@@ -2623,6 +2623,13 @@ __metadata:
   dependencies:
     csstype: "npm:^3.2.2"
   checksum: 10/b88e77eec8c99757b74539d3495ecd5426e423191fe8c3cdb311f48760046598d9e7c9f876fa6232ee850202205e3165613791ff679e4007d2a92f1512e3b60a
+  languageName: node
+  linkType: hard
+
+"@types/sdp-transform@npm:^2.15.0":
+  version: 2.15.0
+  resolution: "@types/sdp-transform@npm:2.15.0"
+  checksum: 10/4959381837749f3b870fc74659e7d4b1e9f6539cedb1ce5c013278831cf9a62b840fd2698d27dc283603311c03a28cd5d7e0a4c9a8e870df2862df2fc69b160f
   languageName: node
   linkType: hard
 
@@ -3565,7 +3572,7 @@ __metadata:
     eslint: "npm:^8.19.0"
     install-local: "npm:^3.0.1"
     jest: "npm:^29.6.3"
-    livekit-client: "npm:^2.20.0"
+    livekit-client: "npm:^2.26.1"
     prettier: "npm:2.8.8"
     react: "npm:19.1.1"
     react-native: "npm:0.82.1"
@@ -6394,12 +6401,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"livekit-client@npm:^2.20.0":
-  version: 2.22.3
-  resolution: "livekit-client@npm:2.22.3"
+"livekit-client@npm:^2.26.1":
+  version: 2.26.1
+  resolution: "livekit-client@npm:2.26.1"
   dependencies:
     "@livekit/mutex": "npm:1.1.1"
-    "@livekit/protocol": "npm:1.50.4"
+    "@livekit/protocol": "npm:1.54.2"
+    "@types/sdp-transform": "npm:^2.15.0"
     events: "npm:^3.3.0"
     jose: "npm:^6.1.0"
     loglevel: "npm:^1.9.2"
@@ -6410,7 +6418,7 @@ __metadata:
     webrtc-adapter: "npm:9.0.6"
   peerDependencies:
     "@types/dom-mediacapture-record": ^1
-  checksum: 10/b906339dc47db37c3f29f741f1243595e7a955df4958bc24f7456304e1edecce11653290d44468a791477fc1ec43877b749223f419f36aa54cdb322e25a907e6
+  checksum: 10/2a2d485941665e1e096fc49fba933cdeb5b20bda70727c07b20433df966e60721a94cd06652dbe8c8de2fb0dd6d22f8a18dd033a79cf3c451b7f956f43e6e527
   languageName: node
   linkType: hard
 

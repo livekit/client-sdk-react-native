@@ -81,7 +81,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
     "jest": "^30.4.2",
-    "livekit-client": "^2.20.0",
+    "livekit-client": "^2.26.1",
     "pod-install": "^1.0.19",
     "prettier": "^3.8.3",
     "react": "19.2.0",
@@ -92,7 +92,7 @@
   },
   "peerDependencies": {
     "@livekit/react-native-webrtc": "^150.2.0",
-    "livekit-client": "^2.20.0",
+    "livekit-client": "^2.26.1",
     "react": "*",
     "react-native": "*"
   },
