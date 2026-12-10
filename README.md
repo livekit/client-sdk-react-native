@@ -538,6 +538,35 @@ For apps planning to use CallKit to handle incoming calls in the background, [it
 `RTCAudioSession.audioSessionDidActivate/Deactivate` when the call provider activates/deactivates
 the audio session.](https://github.com/livekit/react-native-webrtc/blob/master/Documentation/iOSInstallation.md#callkit)
 
+## FlexFEC
+
+FlexFEC forward error correction sends repair packets alongside a video track, so the receiver can recover lost packets without waiting for a retransmission.
+
+Sending FlexFEC from published video is off by default. Enable it in the native setup call, since WebRTC reads it only once at startup:
+
+```kotlin
+// Android
+LiveKitReactNative.setup(this, AudioType.CommunicationAudioType(), enableFlexFec = true)
+```
+
+```swift
+// iOS
+LivekitReactNative.setup(enableFlexFec: true)
+```
+
+With FlexFEC enabled, video tracks published without simulcast send repair packets at a rate WebRTC adapts to the reported packet loss. To choose the protection yourself, call `setPublishFecProtection` after publishing:
+
+```ts
+import { setPublishFecProtection } from '@livekit/react-native';
+
+await room.localParticipant.publishTrack(videoTrack, { simulcast: false });
+await setPublishFecProtection(videoTrack, { mode: 'minimum', level: 'medium' });
+```
+
+The protection carries over to the track's backup codec and to republishing after a reconnect. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
+
+Receiving FlexFEC needs no setup: request protection for a subscribed track with `RemoteTrackPublication.setFecProtection` from `livekit-client`.
+
 ## Troubleshooting
 
 #### Cannot read properties of undefined (reading 'split')

@@ -22,6 +22,10 @@ object LiveKitReactNative {
     // whatever the app already set.
     private const val WARP_FIELD_TRIALS = "WebRTC-IceHandshakeDtls/Enabled/"
 
+    // FlexFEC: offer flexfec-03 and send repair packets for published video.
+    private const val FLEXFEC_FIELD_TRIALS =
+        "WebRTC-FlexFEC-03-Advertised/Enabled/WebRTC-FlexFEC-03/Enabled/"
+
 
     private var audioType: AudioType = AudioType.CommunicationAudioType()
 
@@ -57,18 +61,26 @@ object LiveKitReactNative {
      *
      * Must be called from your [Application.onCreate] method before any other react-native
      * initialization.
+     *
+     * @param enableFlexFec Enables sending FlexFEC forward error correction for published video.
+     * When enabled, video tracks published without simulcast offer `flexfec-03` and can send
+     * repair packets to the server, at a rate WebRTC adapts to the reported packet loss unless
+     * `setPublishFecProtection` sets one. Disabled by default. Receiving needs no switch: WebRTC
+     * always accepts `flexfec-03` on subscribed video tracks.
      */
     @JvmStatic
     @JvmOverloads
     fun setup(
         context: Context,
-        audioType: AudioType = AudioType.CommunicationAudioType()
+        audioType: AudioType = AudioType.CommunicationAudioType(),
+        enableFlexFec: Boolean = false,
     ) {
         _audioRecordSamplesDispatcher = AudioRecordSamplesDispatcher()
 
         this.audioType = audioType
         val options = WebRTCModuleOptions.getInstance()
-        options.fieldTrials = (options.fieldTrials ?: "") + WARP_FIELD_TRIALS
+        options.fieldTrials = (options.fieldTrials ?: "") + WARP_FIELD_TRIALS +
+            (if (enableFlexFec) FLEXFEC_FIELD_TRIALS else "")
         options.videoEncoderFactory = CustomVideoEncoderFactory(null, true, true)
         options.videoDecoderFactory = CustomVideoDecoderFactory()
         options.enableMediaProjectionService = true

@@ -6,6 +6,10 @@
 @implementation LivekitReactNative
 
 +(void)setup {
+    [self setupWithFlexFecEnabled:NO];
+}
+
++(void)setupWithFlexFecEnabled:(BOOL)enableFlexFec {
     LKRTCDefaultVideoEncoderFactory *videoEncoderFactory = [[LKRTCDefaultVideoEncoderFactory alloc] init];
     LKRTCVideoEncoderFactorySimulcast *simulcastVideoEncoderFactory = [[LKRTCVideoEncoderFactorySimulcast alloc] initWithPrimary:videoEncoderFactory fallback:videoEncoderFactory];
     LKRNWebRTCModuleOptions *options = [LKRNWebRTCModuleOptions sharedInstance];
@@ -15,11 +19,17 @@
     // LKRNWebRTCModule only applies its own default field trials when fieldTrials is
     // nil, so carry the dual-sim fix over ourselves.
     // https://bugs.chromium.org/p/webrtc/issues/detail?id=10966
-    options.fieldTrials = @{
+    NSMutableDictionary *fieldTrials = [@{
         kLKRTCFieldTrialUseNWPathMonitor : kLKRTCFieldTrialEnabledValue,
         // WARP: fold the DTLS handshake into the ICE handshake.
         kLKRTCFieldTrialIceHandshakeDtlsKey : kLKRTCFieldTrialEnabledValue,
-    };
+    } mutableCopy];
+    if (enableFlexFec) {
+        // FlexFEC: offer flexfec-03 and send repair packets for published video.
+        fieldTrials[kLKRTCFieldTrialFlexFec03AdvertisedKey] = kLKRTCFieldTrialEnabledValue;
+        fieldTrials[kLKRTCFieldTrialFlexFec03Key] = kLKRTCFieldTrialEnabledValue;
+    }
+    options.fieldTrials = fieldTrials;
 }
 
 @end
