@@ -156,8 +156,10 @@ class FFTAudioAnalyzer {
         if (noise == null) {
             return
         }
-        srcBuffer.put(buffer.array())
-        srcBufferPosition += buffer.array().size
+        buffer.flip()
+        val bytes = buffer.remaining()
+        srcBuffer.put(buffer)
+        srcBufferPosition += bytes
         // Since this is PCM 16 bit, each sample will be 2 bytes.
         // So to get the sample size in the end, we need to take twice as many bytes off the buffer
         val bytesToProcess = SAMPLE_SIZE * 2
