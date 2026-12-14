@@ -31,6 +31,41 @@ function clientWrite(token) {
   );
 }
 
+// Exercise the real synchronous bridge in the isolated local-collector example.
+function verifyBatchSplit(marker) {
+  const store = NativeModules.LivekitReactNativeModule;
+  const parent = marker + '-parent';
+  const neighbor = marker + '-neighbor';
+  const left = marker + '-left';
+  const right = marker + '-right';
+  try {
+    store.batchStorePut(parent, 'AQI=');
+    store.batchStorePut(neighbor, 'Aw==');
+    if (
+      store.batchStoreReplace(parent, {
+        [neighbor]: 'AQ==',
+        [right]: 'Ag==',
+      }) ||
+      store.batchStoreRead(parent) !== 'AQI=' ||
+      store.batchStoreRead(right) != null
+    ) {
+      throw new Error('partial native batch replacement');
+    }
+    if (
+      !store.batchStoreReplace(parent, { [left]: 'AQ==', [right]: 'Ag==' }) ||
+      store.batchStoreRead(left) !== 'AQ==' ||
+      store.batchStoreRead(right) !== 'Ag==' ||
+      store.batchStoreRead(neighbor) !== 'Aw==' ||
+      store.batchStoreRead(parent) != null
+    ) {
+      throw new Error('native batch replacement failed');
+    }
+  } finally {
+    for (const key of [parent, neighbor, left, right])
+      store.batchStoreRemove(key);
+  }
+}
+
 async function run() {
   let stage = 'configuration';
   let room;
@@ -50,35 +85,7 @@ async function run() {
     }
     if (!response.ok) throw new Error('runner configuration rejected');
     const config = await response.json();
-    let offlineRequests = 0;
-    if (!config.collector) {
-      // Only record the two filter labels; request headers and payloads contain private data.
-      const fetchOnline = global.fetch;
-      const ingest =
-        'https://' + new URL(config.url).host + '/observability/client/';
-      global.fetch = (url, options) => {
-        if (typeof url === 'string' && url.startsWith(ingest)) {
-          const endpoint = new URL(url);
-          const kind = /\/(logs|traces)\/otlp\/v0$/.exec(
-            endpoint.pathname
-          )?.[1];
-          if (kind) {
-            const matches =
-              endpoint.searchParams.get('sdk') === 'reactnative' &&
-              endpoint.searchParams.get('version') === version;
-            routes[kind] = {
-              requests: (routes[kind]?.requests ?? 0) + 1,
-              allLabelsMatch: matches && (routes[kind]?.allLabelsMatch ?? true),
-            };
-          }
-          if (config.offlineTelemetry) {
-            offlineRequests++;
-            return Promise.reject(new TypeError('simulated offline ingest'));
-          }
-        }
-        return fetchOnline(url, options);
-      };
-    }
+    if (config.collector && !config.disabled) verifyBatchSplit(config.marker);
     const pending = () =>
       config.inspectCache
         ? NativeModules.LivekitReactNativeModule.batchStorePending().length
@@ -96,6 +103,54 @@ async function run() {
     if (config.collector) registerTelemetry({ endpoint: config.collector });
     if (config.disabled === 'after') optOut();
     setLogLevel('silent');
+    let offlineRequests = 0;
+    if (!config.collector) {
+      // Inspect native HTTP sends after the platform globals have been installed. Record only
+      // the filter labels; request headers and bodies contain private data.
+      const xhr = global.XMLHttpRequest.prototype;
+      const open = xhr.open;
+      const send = xhr.send;
+      const requests = new WeakMap();
+      xhr.open = function (method, url, ...args) {
+        requests.delete(this);
+        if (typeof url === 'string' && url.includes('/observability/client/')) {
+          const endpoint = new URL(url);
+          const kind =
+            /^\/observability\/client\/(logs|traces)\/otlp\/v0$/.exec(
+              endpoint.pathname
+            )?.[1];
+          if (
+            kind &&
+            endpoint.protocol === 'https:' &&
+            endpoint.hostname.endsWith('.livekit.cloud')
+          ) {
+            requests.set(this, {
+              kind,
+              matches:
+                endpoint.searchParams.get('sdk') === 'reactnative' &&
+                endpoint.searchParams.get('version') === version,
+            });
+          }
+        }
+        return open.call(this, method, url, ...args);
+      };
+      xhr.send = function (...args) {
+        const request = requests.get(this);
+        if (request) {
+          const previous = routes[request.kind];
+          routes[request.kind] = {
+            requests: (previous?.requests ?? 0) + 1,
+            allLabelsMatch:
+              request.matches && (previous?.allLabelsMatch ?? true),
+          };
+          if (config.offlineTelemetry) {
+            offlineRequests++;
+            throw new TypeError('simulated offline ingest');
+          }
+        }
+        return send.apply(this, args);
+      };
+    }
     stage = 'room';
     const beforeRoom = global.performance.now();
     room = new Room({ singlePeerConnection: config.singlePC });
@@ -205,6 +260,12 @@ async function run() {
     await room.disconnect();
     stage = 'offline cache';
     const pendingBatches = pending();
+    if (config.offlineTelemetry)
+      await report('offline cache', {
+        offlineRequests,
+        pendingBatches,
+        routes,
+      });
     if (config.offlineTelemetry && !(offlineRequests && pendingBatches)) {
       throw new Error('offline cache');
     }
@@ -219,7 +280,13 @@ async function run() {
   } catch (error) {
     // Keep a local breadcrumb if the controller itself is unreachable.
     console.error('Telemetry example failed at', stage, error?.name);
-    await report('failed', { at: stage, kind: error?.name, routes });
+    await report('failed', {
+      at: stage,
+      kind: error?.name,
+      reason: typeof error?.reason === 'number' ? error.reason : undefined,
+      status: typeof error?.status === 'number' ? error.status : undefined,
+      routes,
+    });
   } finally {
     await sibling?.disconnect();
     await room?.disconnect();
