@@ -13,7 +13,9 @@ struct LKEvents {
 @objc(LivekitReactNativeModule)
 public class LivekitReactNativeModule: RCTEventEmitter {
 
-    private var deviceState: LKDeviceState? = nil
+    private let observerLock = NSLock()
+    private var observer: (id: NSNumber, state: LKDeviceState)?
+    private var invalidated = false
 
     /// SPEC's cache budget: 4 MiB across at most 512 batches, nothing older than a day.
     private lazy var batchStore = LKBatchStore(maxBytes: 4 * 1024 * 1024,
@@ -264,23 +266,27 @@ public class LivekitReactNativeModule: RCTEventEmitter {
         return nil
     }
 
-    /// Thermal state, low power mode and memory pressure in SPEC's names, for the cadence policy
-    /// of `livekit-client`'s telemetry pipeline. Nothing is observed until this is called, and the
-    /// observers stop when React Native invalidates the module.
-    ///
-    /// The first state comes back on the promise rather than as an event — an event sent from
-    /// inside this call would race the listener a caller registers around it, and be dropped.
-    @objc(startDeviceStateUpdates:withRejecter:)
-    public func startDeviceStateUpdates(
-        _ resolve: @escaping RCTPromiseResolveBlock,
-        withRejecter reject: @escaping RCTPromiseRejectBlock
-    ) {
-        if deviceState == nil {
-            deviceState = LKDeviceState { [weak self] change in
-                self?.sendEvent(withName: LKEvents.kEventDeviceState, body: change)
-            }
+    @objc(startDeviceStateUpdates:resolver:rejecter:)
+    public func startDeviceStateUpdates(_ id: NSNumber, resolver resolve: RCTPromiseResolveBlock,
+                                        rejecter reject: RCTPromiseRejectBlock) {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        guard !invalidated else { resolve([:]); return }
+        observer?.state.stop()
+        let state = LKDeviceState { [weak self] change in
+            self?.sendEvent(withName: LKEvents.kEventDeviceState, body: ["id": id, "state": change])
         }
-        resolve(deviceState?.snapshot() ?? [:])
+        observer = (id, state)
+        resolve(state.snapshot())
+    }
+
+    @objc(stopDeviceStateUpdates:)
+    public func stopDeviceStateUpdates(_ id: NSNumber) {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        guard observer?.id == id else { return }
+        observer?.state.stop()
+        observer = nil
     }
 
     /// The write-ahead cache `livekit-client`'s pipeline stores batches in. Synchronous, because
@@ -320,8 +326,11 @@ public class LivekitReactNativeModule: RCTEventEmitter {
     }
 
     override public func invalidate() {
-        deviceState?.stop()
-        deviceState = nil
+        observerLock.lock()
+        invalidated = true
+        observer?.state.stop()
+        observer = nil
+        observerLock.unlock()
         super.invalidate()
     }
 

@@ -59,6 +59,7 @@ function mockNative(NativeModules: any) {
       thermal: 'nominal',
       lowPower: false,
     }),
+    stopDeviceStateUpdates: jest.fn(),
     batchStorePut: jest.fn().mockReturnValue([]),
     batchStorePending: jest.fn().mockReturnValue([]),
     batchStoreRead: jest.fn().mockReturnValue(null),
@@ -118,7 +119,7 @@ describe('registerTelemetry', () => {
     expect(client.disableTelemetry).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a failing hook once at debug, outside the captured warn path', () => {
+  it('contains a failing hook without logging telemetry about itself', () => {
     const { registerTelemetry, configureTelemetryHost, log } = load();
     configureTelemetryHost.mockImplementation(() => {
       throw new Error('boom');
@@ -126,7 +127,7 @@ describe('registerTelemetry', () => {
     expect(() => registerTelemetry()).not.toThrow();
     registerTelemetry();
     expect(configureTelemetryHost).toHaveBeenCalledTimes(1);
-    expect(log.debug).toHaveBeenCalledTimes(1);
+    expect(log.debug).not.toHaveBeenCalled();
     expect(log.warn).not.toHaveBeenCalled();
     expect(log.error).not.toHaveBeenCalled();
   });
@@ -192,7 +193,10 @@ describe('the host device observer', () => {
       { thermal: 'nominal', lowPower: false },
     ]);
 
-    DeviceEventEmitter.emit('LK_DEVICE_STATE', { memory: 'critical' });
+    DeviceEventEmitter.emit('LK_DEVICE_STATE', {
+      id: 1,
+      state: { memory: 'critical' },
+    });
     const onAppState = AppState.addEventListener.mock.calls[0][1];
     onAppState('background');
     onAppState('inactive');
@@ -203,7 +207,10 @@ describe('the host device observer', () => {
     ]);
 
     stop?.();
-    DeviceEventEmitter.emit('LK_DEVICE_STATE', { thermal: 'serious' });
+    DeviceEventEmitter.emit('LK_DEVICE_STATE', {
+      id: 1,
+      state: { thermal: 'serious' },
+    });
     expect(report).toHaveBeenCalledTimes(5);
     expect(
       AppState.addEventListener.mock.results[0].value.remove
@@ -231,6 +238,60 @@ describe('the host device observer', () => {
       appState: 'foreground',
       memory: 'normal',
     });
+  });
+
+  it('preserves a newer delta while filling missing fields from the startup snapshot', async () => {
+    const {
+      registerTelemetry,
+      configureTelemetryHost,
+      NativeModules,
+      DeviceEventEmitter,
+    } = load();
+    mockNative(NativeModules);
+    registerTelemetry();
+    const report = jest.fn();
+    hostOf(configureTelemetryHost).observeDevice!(report);
+    DeviceEventEmitter.emit('LK_DEVICE_STATE', {
+      id: 1,
+      state: { lowPower: true },
+    });
+    await Promise.resolve();
+    expect(report).toHaveBeenLastCalledWith({
+      thermal: 'nominal',
+      lowPower: true,
+    });
+    expect(report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ lowPower: false })
+    );
+  });
+
+  it('stops native observation once and ignores queued updates from the previous observer', async () => {
+    const {
+      registerTelemetry,
+      configureTelemetryHost,
+      NativeModules,
+      DeviceEventEmitter,
+    } = load();
+    const native = mockNative(NativeModules);
+    registerTelemetry();
+    const observe = hostOf(configureTelemetryHost).observeDevice!;
+    const old = jest.fn();
+    const stop = observe(old);
+    stop?.();
+    stop?.();
+    expect(native.stopDeviceStateUpdates.mock.calls).toEqual([[1]]);
+    const current = jest.fn();
+    observe(current);
+    DeviceEventEmitter.emit('LK_DEVICE_STATE', {
+      id: 1,
+      state: { memory: 'critical' },
+    });
+    await Promise.resolve();
+    expect(old.mock.calls).toEqual([[{ appState: 'foreground' }]]);
+    expect(current.mock.calls).toEqual([
+      [{ appState: 'foreground' }],
+      [{ thermal: 'nominal', lowPower: false }],
+    ]);
   });
 
   it('drops a native snapshot that lands after stop', async () => {

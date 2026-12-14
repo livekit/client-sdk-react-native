@@ -34,24 +34,8 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
     val audioSinkManager = AudioSinkManager(reactContext)
     val audioManager = AudioSwitchManager(reactContext.applicationContext)
 
-    /**
-     * Thermal state, power save mode and memory pressure in SPEC's names, for the cadence policy
-     * of `livekit-client`'s telemetry pipeline. Nothing is observed until `startDeviceStateUpdates`
-     * is called, and the observers stop when React Native invalidates the module.
-     */
-    private val deviceStateMonitor = DeviceStateMonitor(reactContext.applicationContext) { change ->
-        // Delivered on the thermal or broadcast thread, so it can race invalidate().
-        if (!reactContext.hasActiveReactInstance()) return@DeviceStateMonitor
-        val payload = Arguments.createMap()
-        change.forEach { (key, value) ->
-            when (value) {
-                is Boolean -> payload.putBoolean(key, value)
-                else -> payload.putString(key, value.toString())
-            }
-        }
-        reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-            .emit(DeviceStateMonitor.EVENT_NAME, payload)
-    }
+    private var observer: Pair<Double, DeviceStateMonitor>? = null
+    private var invalidated = false
 
     /**
      * The write-ahead cache `livekit-client`'s pipeline stores batches in. Synchronous, because its
@@ -106,17 +90,40 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
      * The first state comes back on the promise rather than as an event — an event sent from inside
      * this call would race the listener JS is registering around it, and be dropped.
      */
+    @Synchronized
     @ReactMethod
-    fun startDeviceStateUpdates(promise: Promise) {
-        deviceStateMonitor.start()
-        val snapshot = Arguments.createMap()
-        deviceStateMonitor.snapshot().forEach { (key, value) ->
-            when (value) {
-                is Boolean -> snapshot.putBoolean(key, value)
-                else -> snapshot.putString(key, value.toString())
-            }
+    fun startDeviceStateUpdates(id: Double, promise: Promise) {
+        if (invalidated) {
+            promise.resolve(Arguments.createMap())
+            return
         }
-        promise.resolve(snapshot)
+        observer?.second?.stop()
+        val context = reactApplicationContext
+        val monitor = DeviceStateMonitor(context.applicationContext) { change ->
+            if (!context.hasActiveReactInstance()) return@DeviceStateMonitor
+            val event = Arguments.createMap().apply {
+                putDouble("id", id)
+                putMap("state", Arguments.makeNativeMap(change))
+            }
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit(DeviceStateMonitor.EVENT_NAME, event)
+        }
+        observer = id to monitor
+        try {
+            monitor.start()
+            promise.resolve(Arguments.makeNativeMap(monitor.snapshot()))
+        } catch (error: RuntimeException) {
+            stopDeviceStateUpdates(id)
+            promise.reject("device_state", error)
+        }
+    }
+
+    @Synchronized
+    @ReactMethod
+    fun stopDeviceStateUpdates(id: Double) {
+        if (observer?.first != id) return
+        observer?.second?.stop()
+        observer = null
     }
 
     override fun getName(): String {
@@ -317,8 +324,11 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
         WebRTCModuleOptions.getInstance().defaultTrackVolume = volume
     }
 
+    @Synchronized
     override fun invalidate() {
-        deviceStateMonitor.stop()
+        invalidated = true
+        observer?.second?.stop()
+        observer = null
         LiveKitReactNative.invalidate(reactApplicationContext)
     }
 }

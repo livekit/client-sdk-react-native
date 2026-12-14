@@ -14,7 +14,9 @@ public class LKDeviceState: NSObject {
     @objc public static let eventName = "LK_DEVICE_STATE"
 
     private let onChange: ([String: Any]) -> Void
-    private var memorySource: DispatchSourceMemoryPressure?
+    private let memorySource = DispatchSource.makeMemoryPressureSource(
+        eventMask: [.normal, .warning, .critical], queue: .main
+    )
 
     @objc public init(onChange: @escaping ([String: Any]) -> Void) {
         self.onChange = onChange
@@ -35,16 +37,11 @@ public class LKDeviceState: NSObject {
 
         // DispatchSource reports all three levels, including the return to normal that
         // `didReceiveMemoryWarning` never sends.
-        let source = DispatchSource.makeMemoryPressureSource(
-            eventMask: [.normal, .warning, .critical],
-            queue: .main
-        )
-        source.setEventHandler { [weak self, weak source] in
-            guard let self, let event = source?.data else { return }
-            self.onChange(["memory": LKDeviceState.memoryName(event)])
+        memorySource.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.onChange(["memory": LKDeviceState.memoryName(self.memorySource.data)])
         }
-        source.resume()
-        memorySource = source
+        memorySource.resume()
     }
 
     deinit {
@@ -55,8 +52,7 @@ public class LKDeviceState: NSObject {
     /// and `deinit` repeats it as a backstop.
     @objc public func stop() {
         NotificationCenter.default.removeObserver(self)
-        memorySource?.cancel()
-        memorySource = nil
+        memorySource.cancel()
     }
 
     /// Everything that is a state rather than an edge, for the first report.

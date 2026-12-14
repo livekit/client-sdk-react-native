@@ -328,6 +328,18 @@ const styles = StyleSheet.create({
 
 Additional documentation for the LiveKit SDK can be found at https://docs.livekit.io/
 
+## Client telemetry and data collection
+
+When your LiveKit Cloud project enables client telemetry and the participant's token grants upload access, the SDK sends call diagnostics to that project over HTTPS. Records can include room names, participant identities, room, participant, track and session IDs, connection timings, RTC quality measurements, SDK warnings and errors, and app-provided events and attributes. The RN bridge adds SDK and OS versions, Android device model, foreground state, low-power mode, memory pressure and thermal state where available (Android API 29+). The bridge does not monitor battery percentage, network type, audio routes or interruptions. Telemetry adds no runtime permission prompt.
+
+Use `room.emitTelemetryEvent(name, attributes?)` to record an app event and `room.setTelemetryAttribute(key, value)` to correlate records. Pass `null` to remove an attribute. Choose values suitable for your Cloud project. Credential masking in diagnostic text cannot remove arbitrary personal information.
+
+The SDK caches pending batches in the app's private cache directory for replay to the originating project. The OS may evict them. The SDK checks for files older than 24 hours at cache startup and on writes. This local cache limit is independent of Cloud retention.
+
+Call `disableTelemetry()` from `@livekit/react-native` on every launch before creating a Room to opt out. It also stops collection for existing Rooms and attempts to delete unsent batches. An upload already in flight may finish.
+
+Include your app's use of these diagnostics and custom values in your store disclosures. [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [Google Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)
+
 ## Audio sessions
 
 As seen in the above example, we've introduced a class `AudioSession` that helps

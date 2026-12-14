@@ -9,58 +9,51 @@ import {
   NativeModules,
   Platform,
 } from 'react-native';
-import { log } from './logger';
 import { version } from './version';
 import { nativeBatchStore } from './telemetryStorage';
 
-/**
- * The React Native half of client telemetry.
- *
- * `livekit-client` owns the pipeline and the instrumentation — when a connect span starts, what a
- * stats window holds, how a subscribe ends at first media — and this package reuses it unchanged.
- * What it adds is what a phone knows and a browser does not: a filesystem to cache batches in, and
- * a device that goes to the background, gets hot, runs low on memory and asks for less work.
- */
+type NativeDeviceState = Pick<
+  TelemetryDeviceState,
+  'thermal' | 'lowPower' | 'memory'
+>;
 
-/** What the native side reports, already in SPEC's names; each event carries only what changed. */
-export interface NativeDeviceState {
-  thermal?: 'nominal' | 'fair' | 'serious' | 'critical';
-  lowPower?: boolean;
-  memory?: 'normal' | 'warning' | 'critical';
-}
-
+let nextObserverId = 0;
 const DEVICE_STATE_EVENT = 'LK_DEVICE_STATE';
 
-/**
- * Starts the native thermal, low power and memory pressure observers and forwards every change.
- * The first report is the current state; the rest are deltas. Returns a function that stops the
- * forwarding. An app on an older native build gets no reports, and must not crash.
- */
-export function startDeviceState(
+/** Observes native device changes until the pipeline releases its subscription. */
+function startDeviceState(
   onChange: (change: NativeDeviceState) => void
 ): () => void {
   const native = NativeModules.LivekitReactNativeModule;
-  if (!native?.startDeviceStateUpdates) {
+  if (!native?.startDeviceStateUpdates || !native.stopDeviceStateUpdates) {
     return () => {};
   }
+
+  const id = ++nextObserverId;
   let active = true;
+  let earlyChanges: NativeDeviceState | undefined = {};
   const subscription = new NativeEventEmitter(native).addListener(
     DEVICE_STATE_EVENT,
-    onChange
+    (event: { id: number; state: NativeDeviceState }) => {
+      if (!active || event.id !== id) return;
+      if (earlyChanges) Object.assign(earlyChanges, event.state);
+      onChange(event.state);
+    }
   );
-  // The first state is the promise's answer, not an event: an event sent while this call is still
-  // in flight would arrive before the listener above is registered natively, and be dropped.
   native
-    .startDeviceStateUpdates()
-    .then((state: NativeDeviceState) => {
-      if (active) {
-        onChange(state);
-      }
+    .startDeviceStateUpdates(id)
+    .then((snapshot: NativeDeviceState) => {
+      if (active) onChange({ ...snapshot, ...earlyChanges });
+      earlyChanges = undefined;
     })
-    .catch(() => {});
+    .catch(() => {
+      earlyChanges = undefined;
+    });
   return () => {
+    if (!active) return;
     active = false;
     subscription.remove();
+    native.stopDeviceStateUpdates(id);
   };
 }
 
@@ -97,7 +90,7 @@ let configured = false;
 
 /**
  * Hands `livekit-client`'s telemetry pipeline this platform's resource names, file cache and device
- * state. Called by {@link registerGlobals}; wired once, and a failure is logged once and dropped so
+ * state. Called by {@link registerGlobals}; wired once, and a failure is ignored so
  * telemetry never stops an app from starting. `endpoint` is for local runs against a collector
  * (see the PR's Local testing) and re-applies the host.
  */
@@ -115,7 +108,10 @@ export function registerTelemetry(options: { endpoint?: string } = {}) {
         name: 'react-native',
         version,
         os: Platform.OS,
-        osVersion: String(Platform.Version),
+        osVersion:
+          Platform.OS === 'android'
+            ? Platform.constants.Release
+            : String(Platform.Version),
         // iOS has no model identifier in `Platform.constants`; left to the resource's defaults.
         deviceModel:
           Platform.OS === 'android' ? Platform.constants.Model : undefined,
@@ -125,24 +121,15 @@ export function registerTelemetry(options: { endpoint?: string } = {}) {
       endpoint: options.endpoint,
     };
     client.configureTelemetryHost(host);
-  } catch (error) {
-    // Debug, as livekit-client reports its own telemetry failures: warn and error are captured
-    // into telemetry, and a telemetry failure must not report itself. A throwing log extension
-    // is swallowed too.
-    try {
-      log.debug('client telemetry is not configured on this platform', error);
-    } catch {
-      // never into the app
-    }
+  } catch {
+    // The host is optional. Diagnostics about telemetry must never enter its own queue.
   }
 }
 
 /**
- * Opts this process out of client telemetry: `livekit-client`'s `disableTelemetry`, a no-op on a
- * `livekit-client` without it. In effect when the call returns; call it on every start before
- * the first Room.
- *
- * TODO: final shape pending the token/consent discussion.
+ * Stops client telemetry for every Room in this process and clears cached batches best effort.
+ * An upload already in flight may finish. Call on each launch before creating the first Room.
+ * @public
  */
 export function disableTelemetry(): void {
   client.disableTelemetry?.();
