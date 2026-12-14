@@ -15,7 +15,7 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
   if (!native?.batchStorePut) {
     return undefined;
   }
-  return {
+  const store: TelemetryStorage = {
     put: (id, body) => {
       // The native store answers null, never an empty list, when it could not write the batch.
       const evicted: string[] | null = native.batchStorePut(
@@ -27,14 +27,6 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
       }
       return evicted;
     },
-    replace: (id, parts) => {
-      if (!native.batchStoreReplace) return false;
-      const bodies = Object.fromEntries(
-        parts.map(([key, body]) => [key, fromByteArray(body)])
-      );
-      if (Object.keys(bodies).length !== parts.length) return false;
-      return native.batchStoreReplace(id, bodies) === true;
-    },
     pending: () => native.batchStorePending() ?? [],
     read: (id) => {
       const body = native.batchStoreRead(id);
@@ -44,9 +36,19 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
       native.batchStoreRemove(id);
     },
     clear: () => {
-      if (native.batchStoreClear() === false) {
+      if (native.batchStoreClear() !== true) {
         throw new Error('telemetry cache purge incomplete');
       }
     },
   };
+  if (typeof native.batchStoreReplace === 'function') {
+    store.replace = (id, parts) => {
+      const bodies = Object.fromEntries(
+        parts.map(([key, body]) => [key, fromByteArray(body)])
+      );
+      if (Object.keys(bodies).length !== parts.length) return false;
+      return native.batchStoreReplace(id, bodies) === true;
+    };
+  }
+  return store;
 }

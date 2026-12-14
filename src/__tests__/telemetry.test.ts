@@ -65,7 +65,7 @@ function mockNative(NativeModules: any) {
     batchStorePending: jest.fn().mockReturnValue([]),
     batchStoreRead: jest.fn().mockReturnValue(null),
     batchStoreRemove: jest.fn(),
-    batchStoreClear: jest.fn(),
+    batchStoreClear: jest.fn().mockReturnValue(true),
   };
   NativeModules.LivekitReactNativeModule = native;
   return native;
@@ -197,6 +197,18 @@ describe('the host storage', () => {
     expect(store.replace?.('parent', parts)).toBe(false);
     expect(native.batchStorePut).not.toHaveBeenCalled();
     expect(native.batchStoreRemove).not.toHaveBeenCalled();
+  });
+
+  it('omits replace on an older native binary and requires a confirmed purge', () => {
+    const { registerTelemetry, configureTelemetryHost, NativeModules } = load();
+    const native = mockNative(NativeModules);
+    Reflect.deleteProperty(native, 'batchStoreReplace');
+    registerTelemetry();
+    const store = hostOf(configureTelemetryHost).storage!;
+    expect(store).not.toHaveProperty('replace');
+    expect(store.put('batch', new Uint8Array([1]))).toEqual([]);
+    native.batchStoreClear.mockReturnValueOnce(undefined);
+    expect(() => store.clear()).toThrow('telemetry cache purge incomplete');
   });
 
   it('turns a native write failure into a throw, so the pipeline counts the loss', () => {
