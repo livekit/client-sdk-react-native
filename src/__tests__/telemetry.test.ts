@@ -39,10 +39,10 @@ function load(client: object = currentClient()) {
 }
 
 describe('the package logger', () => {
-  it('is the instance livekit-client registers, and still takes every argument', () => {
+  it('keeps unscoped application and native audio diagnostics on the local logger', () => {
     const { log, getLogger } = load();
-    expect(getLogger).toHaveBeenCalledWith('lk-react-native');
-    expect(log).toBe(getLogger.mock.results[0].value);
+    expect(getLogger).not.toHaveBeenCalledWith('lk-react-native');
+    expect(log).toBe(require('loglevel').getLogger('lk-react-native'));
     expect(log.getLevel()).toBe(log.levels.WARN);
     const warn = jest.spyOn(log, 'warn').mockImplementation(() => {});
     log.warn('audio session', { reason: 'busy' }, 3);
