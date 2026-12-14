@@ -166,6 +166,8 @@ describe('the host storage', () => {
     expect(store.pending()).toEqual(['000-old', '001-new']);
     expect(store.read('001-new')).toEqual(new Uint8Array([1, 2, 3]));
     expect(store.read('nope')).toBeUndefined();
+    native.batchStoreRead.mockReturnValueOnce('');
+    expect(store.read('empty')).toEqual(new Uint8Array());
     store.remove('000-old');
     store.clear();
     expect(native.batchStoreRemove).toHaveBeenCalledWith('000-old');

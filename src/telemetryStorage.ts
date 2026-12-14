@@ -30,7 +30,7 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
     pending: () => native.batchStorePending() ?? [],
     read: (id) => {
       const body = native.batchStoreRead(id);
-      return body ? toByteArray(body) : undefined;
+      return body == null ? undefined : toByteArray(body);
     },
     remove: (id) => {
       native.batchStoreRemove(id);
