@@ -11,21 +11,23 @@ import android.os.PowerManager
 import androidx.annotation.RequiresApi
 
 /**
- * Thermal state, power save mode and memory pressure: the three signals SPEC's cadence policy needs
+ * Thermal state, power save mode and memory pressure: signals used by the telemetry sampling policy
  * and no browser can answer. The pipeline never measures any of them itself — measuring CPU costs
  * CPU — so each value here is the OS's own judgement, reported when it changes.
  *
- * Values are SPEC's names, not Android's, so that a record from Android and a record from iOS say
+ * Both platforms use the same normalized state names, so their records describe
  * the same thing.
+ *
+ * https://github.com/livekit/rust-sdks/blob/main/livekit-telemetry/SPEC.md
  */
-class DeviceStateMonitor(
+internal class DeviceStateMonitor(
     private val context: Context,
     private val onChange: (Map<String, Any>) -> Unit,
 ) {
     companion object {
         const val EVENT_NAME = "LK_DEVICE_STATE"
 
-        /** `PowerManager.THERMAL_STATUS_*` collapsed onto SPEC's four levels. */
+        /** `PowerManager.THERMAL_STATUS_*` collapsed onto the shared four levels. */
         fun thermalName(status: Int): String = when (status) {
             PowerManager.THERMAL_STATUS_NONE -> "nominal"
             PowerManager.THERMAL_STATUS_LIGHT -> "fair"

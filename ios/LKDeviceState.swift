@@ -1,12 +1,14 @@
 import Foundation
 
 /**
- * Thermal state, low power mode and memory pressure: the three signals SPEC's cadence policy needs
+ * Thermal state, low power mode and memory pressure: signals used by the telemetry sampling policy
  * and no browser can answer. The pipeline never measures any of them itself — measuring CPU costs
  * CPU — so each value here is the OS's own judgement, reported when it changes.
  *
- * Values are SPEC's names, not Apple's, so that a record from iOS and a record from Android say the
+ * Both platforms use the same normalized state names, so their records describe the
  * same thing.
+ *
+ * https://github.com/livekit/rust-sdks/blob/main/livekit-telemetry/SPEC.md
  */
 @objc(LKDeviceState)
 public class LKDeviceState: NSObject {
