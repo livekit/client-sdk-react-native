@@ -129,7 +129,8 @@ export function registerTelemetry(options: { endpoint?: string } = {}) {
 
 /**
  * Stops client telemetry for every Room in this process and clears cached batches best effort.
- * An upload already in flight may finish. Call on each launch before creating the first Room.
+ * An upload already in flight may finish. Native storage retries recorded purges on later launches.
+ * Call on each opted-out launch before creating the first Room.
  * @public
  */
 export function disableTelemetry(): void {

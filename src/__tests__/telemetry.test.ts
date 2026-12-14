@@ -173,6 +173,8 @@ describe('the host storage', () => {
     store.clear();
     expect(native.batchStoreRemove).toHaveBeenCalledWith('000-old');
     expect(native.batchStoreClear).toHaveBeenCalled();
+    native.batchStoreClear.mockReturnValueOnce(false);
+    expect(() => store.clear()).toThrow('telemetry cache purge incomplete');
   });
 
   it('offers both split parts as one native operation and returns the admission result', () => {

@@ -326,9 +326,8 @@ public class LivekitReactNativeModule: RCTEventEmitter {
     }
 
     @objc(batchStoreClear)
-    public func batchStoreClear() -> Any? {
-        batchStore.clear()
-        return nil
+    public func batchStoreClear() -> NSNumber {
+        NSNumber(value: batchStore.clear())
     }
 
     override public func invalidate() {

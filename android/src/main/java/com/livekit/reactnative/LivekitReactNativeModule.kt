@@ -45,7 +45,11 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
      * SPEC's budget: 4 MiB across at most 512 batches, nothing older than a day.
      */
     private val batchStore by lazy {
-        BatchStore(File(reactContext.cacheDir, "livekit-telemetry"), 4L * 1024 * 1024, 512, 24L * 60 * 60 * 1000)
+        BatchStore(
+            File(reactContext.cacheDir, "livekit-telemetry"),
+            File(reactContext.noBackupFilesDir, "livekit-telemetry-purge"),
+            4L * 1024 * 1024, 512, 24L * 60 * 60 * 1000,
+        )
     }
 
     /**
@@ -94,10 +98,7 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun batchStoreClear(): Boolean {
-        batchStore.clear()
-        return true
-    }
+    fun batchStoreClear(): Boolean = batchStore.clear()
 
     /**
      * The first state comes back on the promise rather than as an event — an event sent from inside

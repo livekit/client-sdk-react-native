@@ -14,25 +14,29 @@ import Foundation
 public class LKBatchStore: NSObject {
     private static let lock = NSRecursiveLock()
     private let directory: URL
+    private let purgeMarker: URL
     private let maxBytes: Int
     private let maxBatches: Int
     private let maxAge: TimeInterval
 
     @objc public convenience init(maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         self.init(directory: caches.appendingPathComponent("livekit-telemetry", isDirectory: true),
+                  purgeMarker: support.appendingPathComponent("livekit-telemetry-purge"),
                   maxBytes: maxBytes, maxBatches: maxBatches, maxAgeSeconds: maxAgeSeconds)
     }
 
-    init(directory: URL, maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
+    init(directory: URL, purgeMarker: URL, maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
         self.directory = directory
+        self.purgeMarker = purgeMarker
         self.maxBytes = maxBytes
         self.maxBatches = maxBatches
         maxAge = maxAgeSeconds
         super.init()
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard (try? finishPurge()) != nil else { return }
         for name in names() where name.hasSuffix(".tmp") { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
         _ = prune()
     }
@@ -89,10 +93,37 @@ public class LKBatchStore: NSObject {
         return directory.appendingPathComponent(id)
     }
 
-    @objc public func clear() {
+    /// Record the purge outside the disposable cache before attempting any deletion.
+    @objc public func clear() -> Bool {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        for name in names() { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+        let fs = FileManager.default
+        do {
+            try fs.createDirectory(at: purgeMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: purgeMarker, options: .atomic)
+        } catch {
+            // Even when the OS refuses the intent, attempt immediate deletion.
+            return (try? removeIfPresent(directory)) != nil
+        }
+        return (try? finishPurge()) != nil
+    }
+
+    private func removeIfPresent(_ url: URL) throws {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
+    }
+
+    private func finishPurge() throws {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: purgeMarker.path)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return
+        }
+        try removeIfPresent(directory)
+        try removeIfPresent(purgeMarker)
     }
 
     /// Commits the replacement parts together, without pruning a different owner's batches to make room.
@@ -131,6 +162,7 @@ public class LKBatchStore: NSObject {
     }
 
     private func finishSplit() throws {
+        try finishPurge()
         let fs = FileManager.default
         let journal = directory.appendingPathComponent(".split", isDirectory: true)
         guard fs.fileExists(atPath: journal.path) else { return }

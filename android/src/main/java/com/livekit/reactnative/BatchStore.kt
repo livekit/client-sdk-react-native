@@ -15,6 +15,7 @@ import java.io.IOException
  */
 internal class BatchStore(
     private val directory: File,
+    private val purgeMarker: File,
     private val maxBytes: Long,
     private val maxBatches: Int,
     private val maxAgeMillis: Long,
@@ -25,9 +26,9 @@ internal class BatchStore(
 
     init {
         synchronized(lock) {
-            directory.mkdirs()
-            directory.listFiles { file -> file.name.endsWith(".tmp") }?.forEach { it.deleteRecursively() }
             try {
+                finishPurge()
+                directory.listFiles { file -> file.name.endsWith(".tmp") }?.forEach { it.deleteRecursively() }
                 prune()
             } catch (_: IOException) {
                 // Retry unavailable storage on access.
@@ -59,13 +60,21 @@ internal class BatchStore(
     }
 
     fun pending(): List<String> = synchronized(lock) {
-        finishSplit()
-        directory.list()?.filterNot { it.endsWith(".tmp") || it == ".split" }?.sorted() ?: emptyList()
+        try {
+            finishSplit()
+            directory.list()?.filterNot { it.endsWith(".tmp") || it == ".split" }?.sorted() ?: emptyList()
+        } catch (_: IOException) {
+            emptyList()
+        }
     }
 
     fun read(id: String): ByteArray? = synchronized(lock) {
-        finishSplit()
-        file(id)?.takeIf { it.isFile }?.readBytes()
+        try {
+            finishSplit()
+            file(id)?.takeIf { it.isFile }?.readBytes()
+        } catch (_: IOException) {
+            null
+        }
     }
 
     fun remove(id: String) {
@@ -80,8 +89,32 @@ internal class BatchStore(
         if (id.isEmpty() || id == "." || id.contains('/') || id.contains("..") ||
             id == ".split" || id == ".split.tmp" || id == ".parent") null else File(directory, id)
 
-    fun clear() {
-        synchronized(lock) { directory.listFiles()?.forEach { it.deleteRecursively() } }
+    /** Record the purge outside the disposable cache before attempting any deletion. */
+    fun clear(): Boolean = synchronized(lock) {
+        try {
+            purgeMarker.createNewFile()
+        } catch (_: IOException) {
+            // Even when the OS refuses the intent, attempt immediate deletion.
+            return deleteQueue()
+        }
+        try {
+            finishPurge()
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun deleteQueue(): Boolean =
+        directory.deleteRecursively() && directory.parentFile?.list()?.contains(directory.name) == false
+
+    private fun finishPurge() {
+        // File.exists() also returns false when the parent is inaccessible. Only a readable
+        // directory without a marker proves this queue is eligible for replay.
+        val entries = purgeMarker.parentFile?.list() ?: throw IOException("cannot check telemetry purge")
+        if (purgeMarker.name !in entries) return
+        if (!deleteQueue()) throw IOException("telemetry cache purge pending")
+        if (!purgeMarker.delete()) throw IOException("cannot finish telemetry cache purge")
     }
 
     /** Commits the replacement parts together, without evicting any other owner's batches. */
@@ -113,6 +146,7 @@ internal class BatchStore(
     }
 
     private fun finishSplit() {
+        finishPurge()
         val journal = File(directory, ".split")
         if (!journal.exists()) return
         val parent = file(File(journal, ".parent").readText()) ?: throw IOException("invalid split parent")

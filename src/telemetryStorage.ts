@@ -44,7 +44,9 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
       native.batchStoreRemove(id);
     },
     clear: () => {
-      native.batchStoreClear();
+      if (native.batchStoreClear() === false) {
+        throw new Error('telemetry cache purge incomplete');
+      }
     },
   };
 }

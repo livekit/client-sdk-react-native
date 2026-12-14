@@ -336,7 +336,7 @@ Use `room.emitTelemetryEvent(name, attributes?)` to record an app event and `roo
 
 The SDK caches pending batches in the app's private cache directory for replay to the originating project. The OS may evict them. The SDK checks for files older than 24 hours at cache startup and on writes. This local cache limit is independent of Cloud retention.
 
-Call `disableTelemetry()` from `@livekit/react-native` on every launch before creating a Room to opt out. It also stops collection for existing Rooms and attempts to delete unsent batches. An upload already in flight may finish.
+Call `disableTelemetry()` from `@livekit/react-native` on every launch before creating a Room to opt out. It also stops collection for existing Rooms and attempts to delete unsent batches. An upload already in flight may finish. The native cache records purge intent before deleting batches. When deletion fails, later launches retry before exposing cached data. If the OS refuses both the intent and deletion, an enabled launch may replay old batches. Continue calling `disableTelemetry()` on every opted-out launch.
 
 Include your app's use of these diagnostics and custom values in your store disclosures. [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [Google Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)
 

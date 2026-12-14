@@ -47,6 +47,9 @@ jobs:
           cd ci
           yarn install --immutable
 
+      - name: Check durable cache across JVM restarts
+        run: bash example/e2e/cache/verify.sh android
+
       - name: Compile Android (Debug)
         working-directory: ./ci/android/
         run: ./gradlew assembleDebug
@@ -103,6 +106,9 @@ jobs:
           bundle install
           bundle exec pod update hermes-engine --no-repo-update
           bundle exec pod install --verbose
+
+      - name: Check durable cache across process restarts
+        run: bash example/e2e/cache/verify.sh ios
 
       - name: Compile iOS
         working-directory: ./ci/ios/
