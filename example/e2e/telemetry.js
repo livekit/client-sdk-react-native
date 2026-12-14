@@ -23,27 +23,28 @@ const report = (stage, details = {}) =>
 async function run() {
   let stage = 'configuration';
   let room;
+  let sibling;
   try {
     const config = await (
       await fetch(runner + '/config/' + Platform.OS)
     ).json();
     let disableMs;
     const optOut = () => {
-      const before = performance.now();
+      const before = global.performance.now();
       disableTelemetry();
-      disableMs = performance.now() - before;
+      disableMs = global.performance.now() - before;
     };
     if (config.disabled === 'before') optOut();
-    const start = performance.now();
+    const start = global.performance.now();
     registerGlobals();
-    const registered = performance.now();
+    const registered = global.performance.now();
     if (config.collector) registerTelemetry({ endpoint: config.collector });
     if (config.disabled === 'after') optOut();
     setLogLevel('silent');
     stage = 'room';
-    const beforeRoom = performance.now();
+    const beforeRoom = global.performance.now();
     room = new Room({ singlePeerConnection: config.singlePC });
-    const firstRoomMs = performance.now() - beforeRoom;
+    const firstRoomMs = global.performance.now() - beforeRoom;
     room.setTelemetryAttribute('app.call_id', config.marker);
     await report('startup', {
       registerMs: registered - start,
@@ -62,6 +63,14 @@ async function run() {
       roomId: await room.getSid(),
       participantId: room.localParticipant.sid,
     });
+    if (config.siblingToken) {
+      stage = 'grantless sibling';
+      sibling = new Room({ singlePeerConnection: config.singlePC });
+      sibling.setTelemetryAttribute('app.call_id', config.siblingMarker);
+      await sibling.connect(config.url, config.siblingToken);
+      sibling.emitTelemetryEvent('sibling_probe');
+      await report('sibling connected');
+    }
     stage = 'publish';
     await room.localParticipant.setMicrophoneEnabled(true);
     room.emitTelemetryEvent('rn_probe');
@@ -95,12 +104,20 @@ async function run() {
         if (row.type === 'inbound-rtp') bytes += row.bytesReceived || 0;
       });
     }
+    const transport = room.engine.pcManager;
+    const peerConnections = [
+      transport?.publisher,
+      transport?.subscriber,
+    ].filter((pc) => pc?.getConnectionState() === 'connected').length;
     if (!bytes || !reconnects) throw new Error(stage);
+    stage = 'peer connections';
+    if (peerConnections !== (config.singlePC ? 1 : 2)) throw new Error(stage);
     await room.disconnect();
-    await report('finished', { bytes, reconnects });
+    await report('finished', { bytes, reconnects, peerConnections });
   } catch (error) {
     await report('failed', { at: stage, kind: error?.name });
   } finally {
+    await sibling?.disconnect();
     await room?.disconnect();
     await AudioSession.stopAudioSession();
   }

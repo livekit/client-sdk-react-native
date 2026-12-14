@@ -7,6 +7,7 @@ import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import time
@@ -17,11 +18,11 @@ def encode(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
-def join_token(room, granted):
+def join_token(room, granted, subject="rn-device"):
     now = int(time.time())
     claims = {
         "iss": os.environ["LIVEKIT_API_KEY"],
-        "sub": "rn-device",
+        "sub": subject,
         "nbf": now - 5,
         "exp": now + 600,
         "video": {"roomJoin": True, "room": room},
@@ -40,6 +41,7 @@ def main():
     parser.add_argument("--single-pc", action="store_true")
     parser.add_argument("--disable", choices=["before", "after"])
     parser.add_argument("--grantless", action="store_true")
+    parser.add_argument("--grantless-sibling", action="store_true")
     parser.add_argument("--reconnect", choices=["resume-reconnect", "full-reconnect"], default="resume-reconnect")
     parser.add_argument("--collector", help="Local collector URL for self-hosted CI")
     parser.add_argument("--receipt", required=True, type=Path)
@@ -57,6 +59,9 @@ def main():
         "clientWrite": not args.grantless, "collectorOverride": bool(args.collector),
         "reconnect": args.reconnect, "marker": marker, "started": int(time.time()), "events": [],
     }
+    if args.grantless_sibling:
+        config["siblingMarker"] = marker + "-sibling"
+        receipt["siblingMarker"] = config["siblingMarker"]
     finished = False
 
     class Handler(BaseHTTPRequestHandler):
@@ -67,7 +72,10 @@ def main():
             if self.path != "/config/" + args.platform or self.headers.get("Host") != "127.0.0.1:19458":
                 self.send_error(404)
                 return
-            body = json.dumps({**config, "token": join_token(room, not args.grantless)}).encode()
+            launch = {**config, "token": join_token(room, not args.grantless)}
+            if args.grantless_sibling:
+                launch["siblingToken"] = join_token(room, False, "rn-grantless")
+            body = json.dumps(launch).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -87,6 +95,10 @@ def main():
             self.send_response(204)
             self.end_headers()
 
+    def terminate(signum, frame):
+        raise SystemExit(1)
+
+    signal.signal(signal.SIGTERM, terminate)
     with HTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.timeout = 1
         with subprocess.Popen(["lk", "room", "join", "--identity", "rn-peer", "--publish-demo", "--auto-subscribe", room],
