@@ -88,6 +88,7 @@ async function run() {
     }
     if (!response.ok) throw new Error('runner configuration rejected');
     const config = await response.json();
+    if (config.withoutWeakRef) global.WeakRef = undefined;
     if (config.collector && !config.disabled) verifyBatchSplit(config.marker);
     const pending = () =>
       config.inspectCache
@@ -200,6 +201,8 @@ async function run() {
       };
       await sibling.connect(config.url, config.siblingToken);
       sibling.emitTelemetryEvent('sibling_probe');
+      if (config.holdSiblingGrant)
+        sibling.log.warn('rn grantless diagnostic probe');
       await report('sibling connected');
     }
     stage = 'publish';
@@ -306,6 +309,18 @@ async function run() {
       });
     }
     await room.disconnect();
+    if (config.reuseToken) {
+      stage = 'reuse room';
+      await room.connect(config.url, config.reuseToken);
+      room.emitTelemetryEvent('reuse_before_attribute');
+      room.setTelemetryAttribute('app.call_id', config.reuseMarker);
+      room.emitTelemetryEvent('reuse_after_attribute');
+      await report('room reused', {
+        roomId: await room.getSid(),
+        participantId: room.localParticipant.sid,
+      });
+      await room.disconnect();
+    }
     stage = 'offline cache';
     const pendingBatches = pending();
     if (config.offlineTelemetry)

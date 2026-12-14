@@ -43,6 +43,8 @@ def main():
     parser.add_argument("--inspect-cache", action="store_true", help="Record native cache counts")
     parser.add_argument("--offline-telemetry", action="store_true", help="Fail ingest requests in the test app to exercise durable replay")
     parser.add_argument("--publisher-leave", action="store_true", help="Have the remote media publisher leave before the receiving Room disconnects")
+    parser.add_argument("--reuse-room", action="store_true", help="Connect the same Room to another call after disconnect")
+    parser.add_argument("--without-weak-ref", action="store_true", help="Exercise a Hermes runtime with WeakRef unavailable during the call")
     parser.add_argument("--grantless", action="store_true")
     parser.add_argument("--grantless-sibling", action="store_true")
     parser.add_argument("--hold-sibling-grant", action="store_true", help="Hold the sibling Room on its initially grantless token and record when staging offers refresh")
@@ -55,7 +57,7 @@ def main():
     config = {
         "marker": marker, "singlePC": args.single_pc, "reconnect": args.reconnect,
         "disabled": args.disable, "url": os.environ["LIVEKIT_URL"], "publisherLeave": args.publisher_leave,
-        "inspectCache": args.inspect_cache or args.offline_telemetry, "offlineTelemetry": args.offline_telemetry,
+        "withoutWeakRef": args.without_weak_ref, "inspectCache": args.inspect_cache or args.offline_telemetry, "offlineTelemetry": args.offline_telemetry,
     }
     if args.collector:
         config["collector"] = args.collector
@@ -64,6 +66,9 @@ def main():
         "clientWrite": not args.grantless, "collectorOverride": bool(args.collector),
         "reconnect": args.reconnect, "offlineTelemetry": args.offline_telemetry, "marker": marker, "started": int(time.time()), "events": [],
     }
+    if args.reuse_room:
+        config["reuseMarker"] = marker + "-reuse"
+        receipt["reuseMarker"] = config["reuseMarker"]
     if args.disable == "active":
         config["afterDisableMarker"] = marker + "-after-disable"
         receipt["afterDisableMarker"] = config["afterDisableMarker"]
@@ -87,6 +92,8 @@ def main():
                 self.send_error(404)
                 return
             launch = {**config, "token": join_token(room, not args.grantless)}
+            if args.reuse_room:
+                launch["reuseToken"] = join_token(config["reuseMarker"], True, "rn-reused")
             if args.grantless_sibling or args.hold_sibling_grant:
                 launch["siblingToken"] = join_token(room, False, "rn-grantless")
             body = json.dumps(launch).encode()

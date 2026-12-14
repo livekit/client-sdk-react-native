@@ -33,7 +33,7 @@ def verify(capture, positive, disabled):
         assert finish["stage"] == "finished" and finish["receivedAfterReconnect"] > 0 and finish["reconnects"] > 0
         assert next(e for e in receipt["events"] if e["stage"] == "startup")["hermes"]
 
-    left = next(e for e in positive["events"] if e["stage"] == "publisher left")
+    assert any(e["stage"] == "publisher left" for e in positive["events"]), "publisher stayed connected"
     logs, spans = records(capture, positive["marker"])
     leave_ns = next(e["timeMs"] for e in positive["events"] if e["stage"] == "release publisher") * 1_000_000
     assert not any(s["name"] == "lk.subscribe" and attributes(s).get("lk.outcome") == "cancelled"
@@ -41,7 +41,7 @@ def verify(capture, positive, disabled):
     probes = [r["body"]["stringValue"] for r in logs
               if r.get("body", {}).get("stringValue", "").startswith("rn privacy probe ")]
     expected = ["rn privacy probe https://<redacted>@example.invalid/?access_token=<redacted>"]
-    assert probes == expected or (not left["weakRef"] and not probes), "unexpected SDK warning capture"
+    assert probes == expected, "missing attributed and scrubbed SDK warning"
     assert {"lk.connect", "lk.publish", "lk.subscribe", "lk.reconnect"} <= {
         s["name"] for s in spans if attributes(s).get("lk.outcome") == "ok"
     }, "missing successful call span"
