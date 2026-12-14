@@ -18,6 +18,43 @@ Use this SDK to add realtime video, audio and data features to your React Native
 > This is v2 of the React-Native SDK. When migrating from v1.x to v2.x you might encounter a small set of breaking changes.
 > Read the [migration guide](https://docs.livekit.io/recipes/migrate-from-v1/) for a detailed overview of what has changed.
 
+<!--BEGIN_AGENTS_INFO-->
+> [!IMPORTANT]
+> If you're building Voice AI, [LiveKit Agents](https://github.com/livekit/agents) is the SDK for code-first realtime voice agents. STT, LLM, TTS, turn detection, [expressive speech](https://docs.livekit.io/agents/models/tts/expressive/), [keyterm accuracy](https://docs.livekit.io/agents/models/stt/keyterms/), tool usage, and telephony all come bundled in the framework. It's available in both [Python](https://github.com/livekit/agents) and [Node.js](https://github.com/livekit/agents-js).
+>
+> LiveKit Agents is a great fit for customer support, healthcare, financial services, and outbound calling. Try the [live demos](https://livekit.com/agents).
+>
+> ```python
+> # agent.py
+> from livekit import agents
+> from livekit.agents import Agent, AgentServer, AgentSession, STTContextOptions, TurnHandlingOptions, inference
+>
+> server = AgentServer()
+>
+>
+> @server.rtc_session(agent_name="my-agent")
+> async def my_agent(ctx: agents.JobContext):
+>     session = AgentSession(
+>         stt=inference.STT(model="deepgram/nova-3", language="multi"),
+>         llm=inference.LLM(model="google/gemma-4-31b-it"),
+>         tts=inference.TTS(model="inworld/inworld-tts-2", voice="Ashley"),
+>         turn_handling=TurnHandlingOptions(turn_detection=inference.TurnDetector()),
+>         stt_context_options=STTContextOptions(keyterms=["LiveKit", "Acme Corp"]),
+>         expressive=True,
+>     )
+>     await session.start(room=ctx.room, agent=Agent(instructions="You are a helpful voice AI assistant."))
+>     await session.generate_reply(instructions="Greet the user and offer your assistance.")
+>
+>
+> if __name__ == "__main__":
+>     agents.cli.run_app(server)
+> ```
+>
+> Models come from [LiveKit Inference](https://docs.livekit.io/agents/models/) with no per-provider API keys, and LiveKit Cloud handles [deployment](https://docs.livekit.io/deploy/agents/) and [observability](https://docs.livekit.io/deploy/observability/). Visit the docs for more info at [docs.livekit.io/agents](https://docs.livekit.io/agents/).
+>
+> Using a coding agent? Install the LiveKit skill with `npx skills add livekit/agent-skills` and add the docs MCP at `https://docs.livekit.io/mcp/` (see [coding agent support](https://docs.livekit.io/intro/coding-agents/)).
+<!--END_AGENTS_INFO-->
+
 ## Installation
 
 ### NPM
@@ -36,6 +73,22 @@ This library depends on `@livekit/react-native-webrtc`, which has additional ins
 
 - [iOS Installation Guide](https://github.com/livekit/react-native-webrtc/blob/master/Documentation/iOSInstallation.md)
 - [Android Installation Guide](https://github.com/livekit/react-native-webrtc/blob/master/Documentation/AndroidInstallation.md)
+
+### iOS Podfile
+
+This package depends on the `LiveKitWebRTC` pod, which is published to the
+[livekit/podspecs](https://github.com/livekit/podspecs) spec repo and the CocoaPods trunk. The CocoaPods trunk stops accepting new pods on December 2, 2026, so later `LiveKitWebRTC` versions will only be available from livekit/podspecs. Add both sources to the top of your `ios/Podfile`:
+
+```ruby
+source 'https://github.com/livekit/podspecs.git'
+source 'https://cdn.cocoapods.org/'
+```
+
+Keep the `cdn.cocoapods.org` line: once a `Podfile` lists any `source`, CocoaPods stops using
+trunk by default, and your other pods still come from there.
+
+Expo users don't need to edit the `Podfile` by hand: version 1.1.0 and later of the
+[Expo plugin](https://github.com/livekit/client-sdk-react-native-expo-plugin) adds these sources during prebuild.
 
 ---
 
@@ -103,7 +156,7 @@ In your [AppDelegate.m](https://github.com/livekit/client-sdk-react-native/blob/
 
 ```objc
 #import "LivekitReactNative.h"
-#import "WebRTCModuleOptions.h"
+#import "LKRNWebRTCModuleOptions.h"
 
 @implementation AppDelegate
 
@@ -115,7 +168,7 @@ In your [AppDelegate.m](https://github.com/livekit/client-sdk-react-native/blob/
   // Uncomment the following lines if you want to use the camera in the background
   // Requires voip background mode and iOS 18+.
 
-  // WebRTCModuleOptions *options = [WebRTCModuleOptions sharedInstance];
+  // LKRNWebRTCModuleOptions *options = [LKRNWebRTCModuleOptions sharedInstance];
   // options.enableMultitaskingCameraAccess = YES;
 
   //...
@@ -146,7 +199,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // Uncomment the following lines if you want to use the camera in the background
     // Requires voip background mode and iOS 18+.
 
-    // let options = WebRTCModuleOptions.sharedInstance()
+    // let options = LKRNWebRTCModuleOptions.sharedInstance()
     // options.enableMultitaskingCameraAccess = true
 
     // ...
@@ -271,7 +324,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-[API documentation is located here.](https://htmlpreview.github.io/?https://raw.githubusercontent.com/livekit/client-sdk-react-native/main/docs/modules.html)
+[API documentation is located here.](https://docs.livekit.io/reference/client-sdk-react-native/)
 
 Additional documentation for the LiveKit SDK can be found at https://docs.livekit.io/
 
@@ -418,7 +471,7 @@ const screenCapturePickerView = Platform.OS === 'ios' && (
 const startBroadcast = async () => {
   if (Platform.OS === 'ios') {
     const reactTag = findNodeHandle(screenCaptureRef.current);
-    await NativeModules.ScreenCapturePickerViewManager.show(reactTag);
+    await NativeModules.LKRNScreenCapturePickerViewManager.show(reactTag);
     room.localParticipant.setScreenShareEnabled(true);
   } else {
     room.localParticipant.setScreenShareEnabled(true);
@@ -496,6 +549,20 @@ To fix this, you can either:
 - use another package manager, like npm
 - use [yarn-deduplicate](https://www.npmjs.com/package/yarn-deduplicate) to deduplicate dependencies
 
+#### CocoaPods could not find compatible versions for pod "LiveKitWebRTC"
+
+This usually happens after upgrading `@livekit/react-native-webrtc`. The error may also say the
+matching specs "required a higher minimum deployment target", which is misleading.
+
+Make sure both [Podfile sources](#ios-podfile) are in your `ios/Podfile`, then run:
+
+```sh
+cd ios && pod update LiveKitWebRTC
+```
+
+You may also see a `Found multiple specifications for LiveKitWebRTC` warning. It is harmless:
+some versions are published to both livekit/podspecs and CocoaPods trunk, and the two are identical.
+
 ## Contributing
 
 See the [contributing guide](CONTRIBUTING.md) to learn how to contribute to the repository and the development workflow.
@@ -510,6 +577,7 @@ Apache License 2.0
 <tbody>
 <tr><td>Agents SDKs</td><td><a href="https://github.com/livekit/agents">Python</a> · <a href="https://github.com/livekit/agents-js">Node.js</a></td></tr><tr></tr>
 <tr><td>LiveKit SDKs</td><td><a href="https://github.com/livekit/client-sdk-js">Browser</a> · <a href="https://github.com/livekit/client-sdk-swift">Swift</a> · <a href="https://github.com/livekit/client-sdk-android">Android</a> · <a href="https://github.com/livekit/client-sdk-flutter">Flutter</a> · <b>React Native</b> · <a href="https://github.com/livekit/rust-sdks">Rust</a> · <a href="https://github.com/livekit/node-sdks">Node.js</a> · <a href="https://github.com/livekit/python-sdks">Python</a> · <a href="https://github.com/livekit/client-sdk-unity">Unity</a> · <a href="https://github.com/livekit/client-sdk-unity-web">Unity (WebGL)</a> · <a href="https://github.com/livekit/client-sdk-esp32">ESP32</a> · <a href="https://github.com/livekit/client-sdk-cpp">C++</a></td></tr><tr></tr>
+<tr><td>Robotics</td><td><a href="https://github.com/livekit/portal">Portal</a> · <a href="https://github.com/livekit/ros-portal">Portal for ROS</a></td></tr><tr></tr>
 <tr><td>Starter Apps</td><td><a href="https://github.com/livekit-examples/agent-starter-python">Python Agent</a> · <a href="https://github.com/livekit-examples/agent-starter-node">TypeScript Agent</a> · <a href="https://github.com/livekit-examples/agent-starter-react">React App</a> · <a href="https://github.com/livekit-examples/agent-starter-swift">SwiftUI App</a> · <a href="https://github.com/livekit-examples/agent-starter-android">Android App</a> · <a href="https://github.com/livekit-examples/agent-starter-flutter">Flutter App</a> · <a href="https://github.com/livekit-examples/agent-starter-react-native">React Native App</a> · <a href="https://github.com/livekit-examples/agent-starter-embed">Web Embed</a></td></tr><tr></tr>
 <tr><td>UI Components</td><td><a href="https://github.com/livekit/components-js">React</a> · <a href="https://github.com/livekit/components-android">Android Compose</a> · <a href="https://github.com/livekit/components-swift">SwiftUI</a> · <a href="https://github.com/livekit/components-flutter">Flutter</a></td></tr><tr></tr>
 <tr><td>Server APIs</td><td><a href="https://github.com/livekit/node-sdks">Node.js</a> · <a href="https://github.com/livekit/server-sdk-go">Golang</a> · <a href="https://github.com/livekit/server-sdk-ruby">Ruby</a> · <a href="https://github.com/livekit/server-sdk-kotlin">Java/Kotlin</a> · <a href="https://github.com/livekit/python-sdks">Python</a> · <a href="https://github.com/livekit/rust-sdks">Rust</a> · <a href="https://github.com/agence104/livekit-server-sdk-php">PHP (community)</a> · <a href="https://github.com/pabloFuente/livekit-server-sdk-dotnet">.NET (community)</a></td></tr><tr></tr>

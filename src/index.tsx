@@ -7,6 +7,7 @@ import './polyfills/MediaRecorderShim';
 
 import {
   registerGlobals as webrtcRegisterGlobals,
+  RTCPeerConnection,
   AudioDeviceModule,
   AudioEngineMuteMode,
   AudioEngineAvailability,
@@ -64,6 +65,7 @@ export function registerGlobals(options?: RegisterGlobalsOptions) {
   };
 
   webrtcRegisterGlobals();
+  shimSctpSnap();
   if (opts.autoConfigureAudioSession) {
     setupIOSAudioManagement();
   }
@@ -78,10 +80,34 @@ export function registerGlobals(options?: RegisterGlobalsOptions) {
   registerTelemetry();
 }
 
+function shimSctpSnap() {
+  // The SCTP half of WARP. livekit-client owns the RTCConfiguration it hands to
+  // `new RTCPeerConnection`, so there's no way to reach it from here. Default the
+  // flag on in the global constructor instead; an explicit `enableSctpSnap` in
+  // the app's rtcConfig still wins.
+  class SctpSnapPeerConnection extends RTCPeerConnection {
+    constructor(
+      configuration?: ConstructorParameters<typeof RTCPeerConnection>[0]
+    ) {
+      super({ enableSctpSnap: true, ...configuration });
+    }
+  }
+
+  // Cast rather than `declare global`, which would ship in the .d.ts and clash
+  // with whatever DOM types the consuming app has.
+  (globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection =
+    SctpSnapPeerConnection;
+}
+
 function livekitRegisterGlobals() {
   let lkGlobal: LiveKitReactNativeInfo = {
     platform: Platform.OS,
     devicePixelRatio: PixelRatio.get(),
+    // Platform.Version is an API level (number) on Android and an OS version
+    // (string) on iOS, so normalize to a string. livekit-client forwards this as
+    // ClientInfo.os_version; without it React Native sessions report no OS
+    // version at all, unlike every other mobile SDK.
+    osVersion: String(Platform.Version),
   };
 
   // @ts-ignore
