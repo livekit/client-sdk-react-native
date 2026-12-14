@@ -5,33 +5,44 @@ import Foundation
  * the caching semantics an iOS or Android app gets: a batch is written before the network is
  * tried, survives the process, and is removed only once the collector has taken it.
  *
- * Batch ids sort oldest-first as plain strings, so pruning never has to stat or parse anything.
+ * Batch ids sort oldest-first as plain strings. File metadata supplies the size and age.
  * Writes go to a temporary name and are renamed into place, so a crash never leaves half a batch
  * readable. Eviction is oldest-first above the byte, count and age budgets — and one batch always
  * survives, because a cache that prunes itself empty is worse than one that is slightly too big.
  */
 @objc(LKBatchStore)
 public class LKBatchStore: NSObject {
+    private static let lock = NSRecursiveLock()
     private let directory: URL
     private let maxBytes: Int
     private let maxBatches: Int
     private let maxAge: TimeInterval
 
-    @objc public init(maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
+    @objc public convenience init(maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        directory = caches.appendingPathComponent("livekit-telemetry", isDirectory: true)
+        self.init(directory: caches.appendingPathComponent("livekit-telemetry", isDirectory: true),
+                  maxBytes: maxBytes, maxBatches: maxBatches, maxAgeSeconds: maxAgeSeconds)
+    }
+
+    init(directory: URL, maxBytes: Int, maxBatches: Int, maxAgeSeconds: Double) {
+        self.directory = directory
         self.maxBytes = maxBytes
         self.maxBatches = maxBatches
         maxAge = maxAgeSeconds
         super.init()
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for name in names() where name.hasSuffix(".tmp") { remove(id: name) }
+        for name in names() where name.hasSuffix(".tmp") { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
         _ = prune()
     }
 
     /// Stores a batch and returns the ids evicted to stay inside the budgets. Throws when the
     /// batch could not be written, so a caller never believes a lost batch is stored.
     @objc public func put(id: String, body: Data) throws -> [String] {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        try finishSplit()
         guard let destination = url(id) else { throw CocoaError(.fileWriteInvalidFileName) }
         // The system may purge Caches while the app is not running.
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -47,7 +58,10 @@ public class LKBatchStore: NSObject {
     }
 
     @objc public func pending() -> [String] {
-        names().filter { !$0.hasSuffix(".tmp") }.sorted()
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard (try? finishSplit()) != nil else { return [] }
+        return names().filter { !$0.hasSuffix(".tmp") && $0 != ".split" }.sorted()
     }
 
     private func names() -> [String] {
@@ -55,20 +69,80 @@ public class LKBatchStore: NSObject {
     }
 
     @objc public func read(id: String) -> Data? {
-        url(id).flatMap { try? Data(contentsOf: $0) }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard (try? finishSplit()) != nil else { return nil }
+        return url(id).flatMap { try? Data(contentsOf: $0) }
     }
 
     @objc public func remove(id: String) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard (try? finishSplit()) != nil else { return }
         if let url = url(id) { try? FileManager.default.removeItem(at: url) }
     }
 
     /// The batch's file, or nil for an id that would escape the directory.
     private func url(_ id: String) -> URL? {
-        id.contains("/") || id.contains("..") ? nil : directory.appendingPathComponent(id)
+        guard !id.isEmpty, id != ".", !id.contains("/"), !id.contains(".."),
+              id != ".split", id != ".split.tmp", id != ".parent" else { return nil }
+        return directory.appendingPathComponent(id)
     }
 
     @objc public func clear() {
-        for id in pending() { remove(id: id) }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        for name in names() { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+    }
+
+    /// Commits the replacement parts together, without pruning a different owner's batches to make room.
+    func replace(id: String, parts: [String: Data]) -> Bool {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        let fs = FileManager.default
+        let staging = directory.appendingPathComponent(".split.tmp", isDirectory: true)
+        do {
+            try finishSplit()
+            let ids = try fs.contentsOfDirectory(atPath: directory.path).filter { !$0.hasSuffix(".tmp") }
+            guard ids.contains(id), url(id) != nil, !parts.isEmpty,
+                  ids.count - 1 + parts.count <= maxBatches,
+                  parts.keys.allSatisfy({ url($0) != nil && !$0.hasSuffix(".tmp") && !ids.contains($0) }) else { return false }
+            var bytes = parts.values.reduce(0) { $0 + $1.count }
+            for other in ids where other != id {
+                let attributes = try fs.attributesOfItem(atPath: directory.appendingPathComponent(other).path)
+                guard let size = attributes[.size] as? NSNumber else { return false }
+                bytes += size.intValue
+            }
+            guard bytes <= maxBytes else { return false }
+            if fs.fileExists(atPath: staging.path) { try fs.removeItem(at: staging) }
+            try fs.createDirectory(at: staging, withIntermediateDirectories: false)
+            try Data(id.utf8).write(to: staging.appendingPathComponent(".parent"))
+            for (key, body) in parts {
+                try body.write(to: staging.appendingPathComponent(key))
+            }
+            try fs.moveItem(at: staging, to: directory.appendingPathComponent(".split"))
+        } catch {
+            try? fs.removeItem(at: staging)
+            return false
+        }
+        // The rename committed the split. Interrupted moves are finished before the next read.
+        try? finishSplit()
+        return true
+    }
+
+    private func finishSplit() throws {
+        let fs = FileManager.default
+        let journal = directory.appendingPathComponent(".split", isDirectory: true)
+        guard fs.fileExists(atPath: journal.path) else { return }
+        let parent = try String(contentsOf: journal.appendingPathComponent(".parent"), encoding: .utf8)
+        guard let original = url(parent) else { throw CocoaError(.fileReadCorruptFile) }
+        for key in try fs.contentsOfDirectory(atPath: journal.path) where key != ".parent" {
+            guard let target = url(key) else { throw CocoaError(.fileReadCorruptFile) }
+            try fs.moveItem(at: journal.appendingPathComponent(key), to: target)
+        }
+        if fs.fileExists(atPath: original.path) { try fs.removeItem(at: original) }
+        try fs.moveItem(at: journal, to: directory.appendingPathComponent(".split.tmp"))
+        try? fs.removeItem(at: directory.appendingPathComponent(".split.tmp"))
     }
 
     /// Drops what is too old, then the oldest until the rest fits. Returns what it dropped.

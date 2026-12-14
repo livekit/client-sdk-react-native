@@ -27,6 +27,14 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
       }
       return evicted;
     },
+    replace: (id, parts) => {
+      if (!native.batchStoreReplace) return false;
+      const bodies = Object.fromEntries(
+        parts.map(([key, body]) => [key, fromByteArray(body)])
+      );
+      if (Object.keys(bodies).length !== parts.length) return false;
+      return native.batchStoreReplace(id, bodies) === true;
+    },
     pending: () => native.batchStorePending() ?? [],
     read: (id) => {
       const body = native.batchStoreRead(id);

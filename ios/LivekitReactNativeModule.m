@@ -19,6 +19,8 @@ RCT_EXTERN_METHOD(stopDeviceStateUpdates:(nonnull NSNumber *)observerId)
 
 RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(batchStorePut:(nonnull NSString *)id
                                         body:(nonnull NSString *)body)
+RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(batchStoreReplace:(nonnull NSString *)id
+                                        parts:(nonnull NSDictionary *)parts)
 RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(batchStorePending)
 RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(batchStoreRead:(nonnull NSString *)id)
 RCT_EXTERN__BLOCKING_SYNCHRONOUS_METHOD(batchStoreRemove:(nonnull NSString *)id)

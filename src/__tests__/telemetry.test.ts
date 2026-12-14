@@ -61,6 +61,7 @@ function mockNative(NativeModules: any) {
     }),
     stopDeviceStateUpdates: jest.fn(),
     batchStorePut: jest.fn().mockReturnValue([]),
+    batchStoreReplace: jest.fn().mockReturnValue(true),
     batchStorePending: jest.fn().mockReturnValue([]),
     batchStoreRead: jest.fn().mockReturnValue(null),
     batchStoreRemove: jest.fn(),
@@ -172,6 +173,28 @@ describe('the host storage', () => {
     store.clear();
     expect(native.batchStoreRemove).toHaveBeenCalledWith('000-old');
     expect(native.batchStoreClear).toHaveBeenCalled();
+  });
+
+  it('offers both split parts as one native operation and returns the admission result', () => {
+    const { registerTelemetry, configureTelemetryHost, NativeModules } = load();
+    const native = mockNative(NativeModules);
+    registerTelemetry();
+    const store = hostOf(configureTelemetryHost).storage!;
+    const parts: Array<[string, Uint8Array]> = [
+      ['left', new Uint8Array([1])],
+      ['right', new Uint8Array([2])],
+    ];
+    expect(store.replace?.('parent', parts)).toBe(true);
+    expect(native.batchStoreReplace).toHaveBeenCalledWith('parent', {
+      left: 'AQ==',
+      right: 'Ag==',
+    });
+    expect(store.replace?.('parent', [parts[0]!, parts[0]!])).toBe(false);
+    expect(native.batchStoreReplace).toHaveBeenCalledTimes(1);
+    native.batchStoreReplace.mockReturnValue(false);
+    expect(store.replace?.('parent', parts)).toBe(false);
+    expect(native.batchStorePut).not.toHaveBeenCalled();
+    expect(native.batchStoreRemove).not.toHaveBeenCalled();
   });
 
   it('turns a native write failure into a throw, so the pipeline counts the loss', () => {

@@ -21,6 +21,7 @@ import com.livekit.reactnative.audio.processing.MultibandVolumeProcessor
 import com.livekit.reactnative.audio.processing.VolumeProcessor
 import io.livekit.reactnative.webrtc.WebRTCModuleOptions
 import livekit.org.webrtc.audio.WebRtcAudioTrackHelper
+import java.io.File
 import java.lang.Thread.sleep
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
@@ -44,7 +45,7 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
      * SPEC's budget: 4 MiB across at most 512 batches, nothing older than a day.
      */
     private val batchStore by lazy {
-        BatchStore(reactContext.applicationContext, 4L * 1024 * 1024, 512, 24L * 60 * 60 * 1000)
+        BatchStore(File(reactContext.cacheDir, "livekit-telemetry"), 4L * 1024 * 1024, 512, 24L * 60 * 60 * 1000)
     }
 
     /**
@@ -61,6 +62,18 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
         val out = Arguments.createArray()
         evicted.forEach { out.pushString(it) }
         return out
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreReplace(id: String, parts: ReadableMap): Boolean {
+        return try {
+            val bodies = parts.toHashMap().mapValues { (_, body) ->
+                Base64.decode(body as? String ?: return false, Base64.NO_WRAP)
+            }
+            batchStore.replace(id, bodies)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

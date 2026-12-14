@@ -301,6 +301,12 @@ public class LivekitReactNativeModule: RCTEventEmitter {
         return try? batchStore.put(id: id, body: data)
     }
 
+    @objc(batchStoreReplace:parts:)
+    public func batchStoreReplace(_ id: String, parts: [String: String]) -> NSNumber {
+        let bodies = parts.compactMapValues { Data(base64Encoded: $0) }
+        return NSNumber(value: bodies.count == parts.count && batchStore.replace(id: id, parts: bodies))
+    }
+
     @objc(batchStorePending)
     public func batchStorePending() -> [String] {
         batchStore.pending()

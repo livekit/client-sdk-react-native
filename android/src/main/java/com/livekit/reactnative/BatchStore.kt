@@ -1,6 +1,5 @@
 package com.livekit.reactnative
 
-import android.content.Context
 import java.io.File
 import java.io.IOException
 
@@ -9,22 +8,31 @@ import java.io.IOException
  * the caching semantics an iOS or Android app gets: a batch is written before the network is
  * tried, survives the process, and is removed only once the collector has taken it.
  *
- * Batch ids sort oldest-first as plain strings, so pruning never has to stat or parse anything.
+ * Batch ids sort oldest-first as plain strings. File metadata supplies the size and age.
  * Writes go to a temporary name and are renamed into place, so a crash never leaves half a batch
  * readable. Eviction is oldest-first above the byte, count and age budgets — and one batch always
  * survives, because a cache that prunes itself empty is worse than one that is slightly too big.
  */
-class BatchStore(
-    context: Context,
+internal class BatchStore(
+    private val directory: File,
     private val maxBytes: Long,
     private val maxBatches: Int,
     private val maxAgeMillis: Long,
 ) {
-    private val directory = File(context.cacheDir, "livekit-telemetry").apply { mkdirs() }
+    private companion object {
+        val lock = Any()
+    }
 
     init {
-        directory.listFiles { file -> file.name.endsWith(".tmp") }?.forEach { it.delete() }
-        prune()
+        synchronized(lock) {
+            directory.mkdirs()
+            directory.listFiles { file -> file.name.endsWith(".tmp") }?.forEach { it.deleteRecursively() }
+            try {
+                prune()
+            } catch (_: IOException) {
+                // Retry unavailable storage on access.
+            }
+        }
     }
 
     /**
@@ -32,38 +40,92 @@ class BatchStore(
      * could not be written, so a caller never believes a lost batch is stored.
      */
     @Throws(IOException::class)
-    fun put(id: String, body: ByteArray): List<String> {
-        val destination = file(id) ?: throw IOException("invalid batch id: $id")
+    fun put(id: String, body: ByteArray): List<String> = synchronized(lock) {
+        finishSplit()
+        val destination = file(id) ?: throw IOException("invalid batch id")
         // The system may clear cacheDir while the app is not running.
         directory.mkdirs()
         val temporary = File(directory, "$id.tmp")
         try {
             temporary.writeBytes(body)
             if (!temporary.renameTo(destination)) {
-                throw IOException("could not move $temporary to $destination")
+                throw IOException("could not commit batch")
             }
         } catch (error: Exception) {
             temporary.delete()
             throw error
         }
-        return prune()
+        prune()
     }
 
-    fun pending(): List<String> =
-        directory.list()?.filterNot { it.endsWith(".tmp") }?.sorted() ?: emptyList()
+    fun pending(): List<String> = synchronized(lock) {
+        finishSplit()
+        directory.list()?.filterNot { it.endsWith(".tmp") || it == ".split" }?.sorted() ?: emptyList()
+    }
 
-    fun read(id: String): ByteArray? = file(id)?.takeIf { it.isFile }?.readBytes()
+    fun read(id: String): ByteArray? = synchronized(lock) {
+        finishSplit()
+        file(id)?.takeIf { it.isFile }?.readBytes()
+    }
 
     fun remove(id: String) {
-        file(id)?.delete()
+        synchronized(lock) {
+            finishSplit()
+            file(id)?.delete()
+        }
     }
 
     /** The batch's file, or null for an id that would escape the directory. */
     private fun file(id: String): File? =
-        if (id.contains('/') || id.contains("..")) null else File(directory, id)
+        if (id.isEmpty() || id == "." || id.contains('/') || id.contains("..") ||
+            id == ".split" || id == ".split.tmp" || id == ".parent") null else File(directory, id)
 
     fun clear() {
-        pending().forEach { remove(it) }
+        synchronized(lock) { directory.listFiles()?.forEach { it.deleteRecursively() } }
+    }
+
+    /** Commits the replacement parts together, without evicting any other owner's batches. */
+    fun replace(id: String, parts: Map<String, ByteArray>): Boolean = synchronized(lock) {
+        val staging = File(directory, ".split.tmp")
+        try {
+            finishSplit()
+            val files = directory.listFiles()?.filterNot { it.name.endsWith(".tmp") } ?: return false
+            if (file(id)?.isFile != true || parts.isEmpty() || files.size - 1 + parts.size > maxBatches) return false
+            if (parts.keys.any { key -> key.endsWith(".tmp") || file(key)?.exists() != false }) return false
+            val bytes = files.filterNot { it.name == id }.sumOf { it.length() } + parts.values.sumOf { it.size.toLong() }
+            if (bytes > maxBytes) return false
+            if (staging.exists() && !staging.deleteRecursively()) return false
+            if (!staging.mkdir()) return false
+            File(staging, ".parent").writeText(id)
+            parts.forEach { (key, body) -> File(staging, key).writeBytes(body) }
+            if (!staging.renameTo(File(directory, ".split"))) throw IOException("could not commit batch split")
+        } catch (_: IOException) {
+            staging.deleteRecursively()
+            return false
+        }
+        // The rename committed the split. Complete interrupted moves before exposing the files.
+        try {
+            finishSplit()
+        } catch (_: IOException) {
+            // Every access retries the committed transaction.
+        }
+        true
+    }
+
+    private fun finishSplit() {
+        val journal = File(directory, ".split")
+        if (!journal.exists()) return
+        val parent = file(File(journal, ".parent").readText()) ?: throw IOException("invalid split parent")
+        val entries = journal.listFiles() ?: throw IOException("cannot read committed split")
+        for (part in entries) {
+            if (part.name == ".parent") continue
+            val target = file(part.name) ?: throw IOException("invalid split part")
+            if (!part.renameTo(target)) throw IOException("cannot install split part")
+        }
+        if (parent.exists() && !parent.delete()) throw IOException("cannot remove split parent")
+        val done = File(directory, ".split.tmp")
+        if (!journal.renameTo(done)) throw IOException("cannot finish batch split")
+        done.deleteRecursively()
     }
 
     /** Drops what is too old, then the oldest until the rest fits. Returns what it dropped. */
