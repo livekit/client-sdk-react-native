@@ -67,19 +67,20 @@ function startDeviceState(
 function observeDevice(
   report: (state: TelemetryDeviceState) => void
 ): () => void {
-  const appState = (status: AppStateStatus): TelemetryDeviceState => ({
-    appState: status === 'background' ? 'background' : 'foreground',
-    // Android never says memory pressure is over; as the Android SDK does, it counts as normal
-    // again when the app returns to the foreground. iOS reports the return itself.
-    ...(Platform.OS === 'android' && status === 'active'
-      ? { memory: 'normal' as const }
-      : {}),
-  });
-  const app = AppState.addEventListener('change', (status) =>
-    report(appState(status))
-  );
+  const reportAppState = (status: AppStateStatus | null) => {
+    if (status !== 'background' && status !== 'active' && status !== 'inactive')
+      return;
+    report({
+      appState: status === 'background' ? 'background' : 'foreground',
+      // Android never signals the end of memory pressure.
+      ...(Platform.OS === 'android' && status === 'active'
+        ? { memory: 'normal' as const }
+        : {}),
+    });
+  };
+  const app = AppState.addEventListener('change', reportAppState);
   const stopNative = startDeviceState(report);
-  report(appState(AppState.currentState));
+  reportAppState(AppState.currentState);
   return () => {
     app.remove();
     stopNative();

@@ -231,6 +231,17 @@ describe('the host device observer', () => {
     ).toHaveBeenCalled();
   });
 
+  it('waits for a known app state on a cold launch', () => {
+    const { AppState, registerTelemetry, configureTelemetryHost } = load();
+    AppState.currentState = null;
+    registerTelemetry();
+    const report = jest.fn();
+    hostOf(configureTelemetryHost).observeDevice!(report);
+    expect(report).not.toHaveBeenCalled();
+    AppState.addEventListener.mock.calls[0][1]('background');
+    expect(report).toHaveBeenLastCalledWith({ appState: 'background' });
+  });
+
   it('counts Android memory as normal again when the app returns to the foreground', () => {
     const {
       registerTelemetry,

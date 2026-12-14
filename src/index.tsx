@@ -54,7 +54,8 @@ export interface RegisterGlobalsOptions {
 /**
  * Registers the required globals needed for LiveKit to work.
  *
- * Must be called before using LiveKit.
+ * Call before using LiveKit. This also installs the native client telemetry host.
+ * To opt out, call {@link disableTelemetry} on each launch before creating the first Room.
  *
  * @param options Optional configuration for global registration
  */
