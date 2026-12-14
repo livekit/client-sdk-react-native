@@ -1,6 +1,6 @@
 // Alternate Release entry for the example. The device reads short-lived test inputs from
 // the runner over loopback (adb reverse on Android). No credentials go in the bundle.
-import { AppRegistry, Platform } from 'react-native';
+import { AppRegistry, NativeModules, Platform } from 'react-native';
 import {
   AudioSession,
   disableTelemetry,
@@ -11,7 +11,7 @@ import { Room, RoomEvent } from 'livekit-client';
 import { registerTelemetry } from '../../src/telemetry';
 import { name as appName } from '../app.json';
 
-const runner = 'http://127.0.0.1:19458';
+let runner = 'http://127.0.0.1:19458';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const report = (stage, details = {}) =>
   fetch(runner + '/result', {
@@ -25,9 +25,36 @@ async function run() {
   let room;
   let sibling;
   try {
-    const config = await (
-      await fetch(runner + '/config/' + Platform.OS)
-    ).json();
+    const readConfig = () => fetch(runner + '/config/' + Platform.OS);
+    let response;
+    try {
+      response = await readConfig();
+    } catch (error) {
+      if (Platform.OS !== 'android') throw error;
+      // The Android emulator exposes its host's loopback at 10.0.2.2.
+      runner = 'http://10.0.2.2:19459';
+      response = await readConfig();
+    }
+    if (!response.ok) throw new Error('runner configuration rejected');
+    const config = await response.json();
+    let offlineRequests = 0;
+    if (config.offlineTelemetry) {
+      // Simulate an unreachable ingest behind its real URL. Signaling and media stay online.
+      const fetchOnline = global.fetch;
+      const ingest =
+        'https://' + new URL(config.url).host + '/observability/client/';
+      global.fetch = (url, options) => {
+        if (typeof url === 'string' && url.startsWith(ingest)) {
+          offlineRequests++;
+          return Promise.reject(new TypeError('simulated offline ingest'));
+        }
+        return fetchOnline(url, options);
+      };
+    }
+    const pending = () =>
+      config.inspectCache
+        ? NativeModules.LivekitReactNativeModule.batchStorePending().length
+        : undefined;
     let disableMs;
     const optOut = () => {
       const before = global.performance.now();
@@ -50,6 +77,7 @@ async function run() {
       registerMs: registered - start,
       firstRoomMs,
       disableMs,
+      pendingBatches: pending(),
       hermes: Boolean(global.HermesInternal),
     });
     let reconnects = 0;
@@ -109,12 +137,31 @@ async function run() {
       transport?.publisher,
       transport?.subscriber,
     ].filter((pc) => pc?.getConnectionState() === 'connected').length;
+    await report('media', {
+      bytes,
+      reconnects,
+      peerConnections,
+      connectionState: room.state,
+    });
     if (!bytes || !reconnects) throw new Error(stage);
     stage = 'peer connections';
     if (peerConnections !== (config.singlePC ? 1 : 2)) throw new Error(stage);
     await room.disconnect();
-    await report('finished', { bytes, reconnects, peerConnections });
+    stage = 'offline cache';
+    const pendingBatches = pending();
+    if (config.offlineTelemetry && !(offlineRequests && pendingBatches)) {
+      throw new Error('offline cache');
+    }
+    await report('finished', {
+      bytes,
+      reconnects,
+      peerConnections,
+      pendingBatches,
+      offlineRequests,
+    });
   } catch (error) {
+    // Keep a local breadcrumb if the controller itself is unreachable.
+    console.error('Telemetry example failed at', stage, error?.name);
     await report('failed', { at: stage, kind: error?.name });
   } finally {
     await sibling?.disconnect();

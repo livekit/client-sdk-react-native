@@ -40,9 +40,11 @@ def main():
     parser.add_argument("--port", type=int, default=19458, help="Host port forwarded to device loopback:19458")
     parser.add_argument("--single-pc", action="store_true")
     parser.add_argument("--disable", choices=["before", "after"])
+    parser.add_argument("--inspect-cache", action="store_true", help="Record native cache counts")
+    parser.add_argument("--offline-telemetry", action="store_true", help="Fail ingest requests in the test app to exercise durable replay")
     parser.add_argument("--grantless", action="store_true")
     parser.add_argument("--grantless-sibling", action="store_true")
-    parser.add_argument("--reconnect", choices=["resume-reconnect", "full-reconnect"], default="resume-reconnect")
+    parser.add_argument("--reconnect", choices=["resume-reconnect", "full-reconnect"], default="full-reconnect")
     parser.add_argument("--collector", help="Local collector URL for self-hosted CI")
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
@@ -51,13 +53,14 @@ def main():
     config = {
         "marker": marker, "singlePC": args.single_pc, "reconnect": args.reconnect,
         "disabled": args.disable, "url": os.environ["LIVEKIT_URL"],
+        "inspectCache": args.inspect_cache or args.offline_telemetry, "offlineTelemetry": args.offline_telemetry,
     }
     if args.collector:
         config["collector"] = args.collector
     receipt = {
         "platform": args.platform, "singlePC": args.single_pc, "disable": args.disable,
         "clientWrite": not args.grantless, "collectorOverride": bool(args.collector),
-        "reconnect": args.reconnect, "marker": marker, "started": int(time.time()), "events": [],
+        "reconnect": args.reconnect, "offlineTelemetry": args.offline_telemetry, "marker": marker, "started": int(time.time()), "events": [],
     }
     if args.grantless_sibling:
         config["siblingMarker"] = marker + "-sibling"
@@ -69,7 +72,10 @@ def main():
             pass
 
         def do_GET(self):
-            if self.path != "/config/" + args.platform or self.headers.get("Host") != "127.0.0.1:19458":
+            hosts = {"127.0.0.1:19458"}
+            if args.platform == "android":
+                hosts.add(f"10.0.2.2:{args.port}")
+            if self.path != "/config/" + args.platform or self.headers.get("Host") not in hosts:
                 self.send_error(404)
                 return
             launch = {**config, "token": join_token(room, not args.grantless)}
@@ -81,6 +87,7 @@ def main():
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+            print("configuration served", flush=True)
 
         def do_POST(self):
             nonlocal finished
