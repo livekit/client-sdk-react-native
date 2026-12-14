@@ -7,6 +7,8 @@ import livekit_react_native_webrtc
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
+  // RN 0.82 reads the app delegate's window when the scene returns to the foreground.
+  weak var window: UIWindow?
   private var reactNativeDelegate: ReactNativeDelegate?
   private var reactNativeFactory: RCTReactNativeFactory?
   private var initialOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -33,6 +35,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   }
 
   func startReactNative(in window: UIWindow) {
+    self.window = window
     reactNativeFactory?.startReactNative(
       withModuleName: "LivekitReactNativeExample",
       in: window,
