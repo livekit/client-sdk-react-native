@@ -7,6 +7,9 @@ exporters:
   file:
     path: ${env:CAPTURE}
 service:
+  telemetry:
+    metrics:
+      level: none
   pipelines:
     traces:
       receivers: [otlp]

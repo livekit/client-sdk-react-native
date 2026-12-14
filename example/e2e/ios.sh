@@ -28,8 +28,9 @@ collector=$!
 trap 'kill "$server" "$collector" 2>/dev/null || true' EXIT
 for port in 7880 19460; do
   for _ in {1..60}; do
+    kill -0 "$server"
+    kill -0 "$collector"
     if nc -z 127.0.0.1 "$port"; then break; fi
-    kill -0 "$server" "$collector"
     sleep 1
   done
   nc -z 127.0.0.1 "$port"
