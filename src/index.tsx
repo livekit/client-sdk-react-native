@@ -27,7 +27,8 @@ import AudioSession, {
 import type { AudioConfiguration } from './audio/AudioSession';
 import { PixelRatio, Platform } from 'react-native';
 import { setupIOSAudioManagement } from './audio/AudioManager';
-import { type LiveKitReactNativeInfo } from 'livekit-client';
+import { setWrapperSdkInfo, type LiveKitReactNativeInfo } from 'livekit-client';
+import { version } from './version';
 import type { LogLevel, SetLogLevelOptions } from './logger';
 import RNE2EEManager from './e2ee/RNE2EEManager';
 import RNKeyProvider, { type RNKeyProviderOptions } from './e2ee/RNKeyProvider';
@@ -54,7 +55,8 @@ export interface RegisterGlobalsOptions {
 /**
  * Registers the required globals needed for LiveKit to work.
  *
- * Call before using LiveKit. This also installs the native client telemetry host.
+ * Call before using LiveKit. Signaling identifies this wrapper by its own version
+ * and reports the underlying JS SDK separately. This also installs the native telemetry host.
  * To opt out, call {@link disableTelemetry} on each launch before creating the first Room.
  *
  * @param options Optional configuration for global registration
@@ -113,6 +115,7 @@ function livekitRegisterGlobals() {
 
   // @ts-ignore
   global.LiveKitReactNativeGlobal = lkGlobal;
+  setWrapperSdkInfo({ sdk: 'REACT_NATIVE', version });
 }
 
 function fixWebrtcAdapter() {
