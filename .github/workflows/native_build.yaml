@@ -118,3 +118,18 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             CODE_SIGNING_ALLOWED="NO" \
             clean build | xcpretty
+
+      - name: Run a Hermes Room against a local server and OTLP collector
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install livekit livekit-cli
+          case "$(uname -m)" in
+            arm64) arch=arm64; digest=9b708ec430640d0ef13aa51ab116017cdc7259d0a411da7ef35340f88f13811b ;;
+            x86_64) arch=amd64; digest=6766d606ea8364b9c8e10cd84e6a6502df0971d397c7af457922810a01c67ce3 ;;
+          esac
+          archive="$RUNNER_TEMP/otelcol.tar.gz"
+          curl -fsSL "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.145.0/otelcol-contrib_0.145.0_darwin_${arch}.tar.gz" -o "$archive"
+          echo "$digest  $archive" | shasum -c -a 256
+          tar -xzf "$archive" -C "$RUNNER_TEMP" otelcol-contrib
+          PATH="$RUNNER_TEMP:$PATH" bash example/e2e/ios.sh
