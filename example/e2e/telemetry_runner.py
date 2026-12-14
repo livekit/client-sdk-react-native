@@ -7,8 +7,8 @@ import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
-import signal
 from pathlib import Path
+import signal
 import subprocess
 import time
 import uuid
@@ -139,6 +139,7 @@ def main():
                     peer.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     peer.kill()
+                    peer.wait()
     if not finished or receipt["events"][-1]["stage"] != "finished":
         raise SystemExit("Device call did not complete")
 

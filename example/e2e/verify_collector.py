@@ -10,7 +10,7 @@ def attributes(obj):
             for entry in obj.get("attributes", [])}
 
 
-def records(capture, marker):
+def records(capture, marker=None, all_services=False):
     logs, spans = [], []
     for line in capture.read_text().splitlines():
         batch = json.loads(line)
@@ -19,15 +19,15 @@ def records(capture, marker):
             ("resourceSpans", "scopeSpans", "spans", spans),
         ]:
             for resource in batch.get(resource_type, []):
-                if attributes(resource["resource"]).get("service.name") != "livekit-client-react-native":
+                if not all_services and attributes(resource["resource"]).get("service.name") != "livekit-client-react-native":
                     continue
                 for scope in resource[scope_type]:
                     result.extend(record for record in scope[record_type]
-                                  if attributes(record).get("app.call_id") == marker)
+                                  if marker is None or attributes(record).get("app.call_id") == marker)
     return logs, spans
 
 
-def verify(capture, positive, disabled):
+def verify(capture, positive, disabled, disabled_capture):
     for receipt in [positive, disabled]:
         finish = receipt["events"][-1]
         assert finish["stage"] == "finished" and finish["receivedAfterReconnect"] > 0 and finish["reconnects"] > 0
@@ -62,10 +62,45 @@ def verify(capture, positive, disabled):
                and attributes(r).get("lk.track.direction") == "inbound"
                and attributes(r).get("lk.track_id") == track
                and float(attributes(r).get("lk.rtc.bytes", 0)) > 0 for r in logs), "missing inbound track bytes"
-    assert records(capture, disabled["marker"]) == ([], []), "opted-out call reached collector"
+    if positive.get("reuseMarker"):
+        prior, _ = records(capture)
+        new_room = [r for r in prior if attributes(r).get("lk.pii.room_name") == positive["reuseMarker"]]
+        assert any(r.get("eventName") == "custom.reuse_before_attribute" and
+                   "app.call_id" not in attributes(r) for r in new_room), "reconnected Room retained an attribute"
+        assert any(r.get("eventName") == "custom.reuse_after_attribute" and
+                   attributes(r).get("app.call_id") == positive["reuseMarker"] for r in new_room), "missing reapplied attribute"
+    negative_logs, negative_spans = records(disabled_capture, all_services=True)
+    assert not negative_logs and not negative_spans, f"opted-out process exported {len(negative_logs)} logs and {len(negative_spans)} spans"
     print(f"Positive call: {len(spans)} spans, {len(logs)} logs. Opted-out call: 0 spans, 0 logs.")
 
 
+def diagnostics(work):
+    # Receipts and tool logs can contain call identifiers or credentials. Emit only known fields.
+    stages = {"startup", "connected", "published", "subscribed", "media", "release publisher",
+              "publisher left", "room reused", "finished", "failed"}
+    for mode in ("positive", "disabled"):
+        receipt = work / (mode + ".json")
+        if receipt.exists():
+            events = json.loads(receipt.read_text()).get("events", [])
+            print(mode, "stages", [e["stage"] for e in events if e.get("stage") in stages])
+            for event in events:
+                if event.get("stage") == "failed":
+                    where = event.get("at")
+                    safe = stages | {"configuration", "room", "connect", "publish", "subscribe", "reconnect",
+                                     "peer connections", "active opt-out", "publisher leave", "offline cache", "reuse room", "sibling grant"}
+                    print(mode, "failed at", where if where in safe else "device check")
+                if event.get("stage") == "media":
+                    print(mode, "connected PCs", int(event["peerConnections"]),
+                          "reconnects", int(event["reconnects"]), "received bytes", int(event["receivedAfterReconnect"]))
+        capture = work / (mode + "-collector.json")
+        if capture.exists():
+            logs, spans = records(capture)
+            print(mode, "collector counts", len(logs), "logs", len(spans), "spans")
+
+
 if __name__ == "__main__":
-    capture, positive, disabled = map(Path, sys.argv[1:])
-    verify(capture, json.loads(positive.read_text()), json.loads(disabled.read_text()))
+    if sys.argv[1] == "--diagnostics":
+        diagnostics(Path(sys.argv[2]))
+    else:
+        capture, positive, disabled, disabled_capture = map(Path, sys.argv[1:])
+        verify(capture, json.loads(positive.read_text()), json.loads(disabled.read_text()), disabled_capture)

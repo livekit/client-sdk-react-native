@@ -92,7 +92,8 @@ async function run() {
     if (config.collector && !config.disabled) verifyBatchSplit(config.marker);
     const pending = () =>
       config.inspectCache
-        ? NativeModules.LivekitReactNativeModule.batchStorePending().length
+        ? (NativeModules.LivekitReactNativeModule.batchStorePending()?.length ??
+          null)
         : undefined;
     let disableMs;
     const optOut = () => {
@@ -225,6 +226,7 @@ async function run() {
     await report('subscribed', { trackId: video.sid });
     await sleep(45000);
     if (config.disabled === 'active') {
+      stage = 'active opt-out';
       if (!config.collector) {
         const uploadDeadline = Date.now() + 90000;
         while ((!routes.logs || !routes.traces) && Date.now() < uploadDeadline)
@@ -255,15 +257,26 @@ async function run() {
       }
       return total;
     };
-    const previousBytes = await received();
-    await sleep(2000);
-    const bytes = await received();
-    const receivedAfterReconnect = bytes - previousBytes;
-    const transport = room.engine.pcManager;
-    const peerConnections = [
-      transport?.publisher,
-      transport?.subscriber,
-    ].filter((pc) => pc?.getConnectionState() === 'connected').length;
+    const expectedPCs = config.singlePC ? 1 : 2;
+    const mediaDeadline = Date.now() + 30000;
+    let bytes = await received();
+    let receivedAfterReconnect;
+    let peerConnections;
+    do {
+      const previousBytes = bytes;
+      await sleep(2000);
+      bytes = await received();
+      receivedAfterReconnect = bytes - previousBytes;
+      const transport = room.engine.pcManager;
+      peerConnections = [transport?.publisher, transport?.subscriber].filter(
+        (pc) => pc?.getConnectionState() === 'connected'
+      ).length;
+    } while (
+      Date.now() < mediaDeadline &&
+      (receivedAfterReconnect <= 0 ||
+        !reconnects ||
+        peerConnections !== expectedPCs)
+    );
     await report('media', {
       bytes,
       receivedAfterReconnect,
@@ -273,7 +286,7 @@ async function run() {
     });
     if (receivedAfterReconnect <= 0 || !reconnects) throw new Error(stage);
     stage = 'peer connections';
-    if (peerConnections !== (config.singlePC ? 1 : 2)) throw new Error(stage);
+    if (peerConnections !== expectedPCs) throw new Error(stage);
     if (sibling) {
       stage = 'sibling grant';
       const originalToken = sibling.engine.token === config.siblingToken;
