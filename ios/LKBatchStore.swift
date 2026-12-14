@@ -37,7 +37,7 @@ public class LKBatchStore: NSObject {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         guard (try? finishPurge()) != nil else { return }
-        for name in names() where name.hasSuffix(".tmp") { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+        for name in (try? names()) ?? [] where name.hasSuffix(".tmp") { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
         _ = prune()
     }
 
@@ -61,29 +61,39 @@ public class LKBatchStore: NSObject {
         return prune()
     }
 
-    @objc public func pending() -> [String] {
+    func pending() throws -> [String] {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        guard (try? finishSplit()) != nil else { return [] }
-        return names().filter { !$0.hasSuffix(".tmp") && $0 != ".split" }.sorted()
+        try finishSplit()
+        return try names().filter { !$0.hasSuffix(".tmp") && $0 != ".split" }.sorted()
     }
 
-    private func names() -> [String] {
-        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    private func names() throws -> [String] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return []
+        }
     }
 
-    @objc public func read(id: String) -> Data? {
+    func read(id: String) throws -> Data? {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        guard (try? finishSplit()) != nil else { return nil }
-        return url(id).flatMap { try? Data(contentsOf: $0) }
+        try finishSplit()
+        guard let source = url(id) else { throw CocoaError(.fileReadInvalidFileName) }
+        do {
+            return try Data(contentsOf: source)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
     }
 
-    @objc public func remove(id: String) {
+    func remove(id: String) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        guard (try? finishSplit()) != nil else { return }
-        if let url = url(id) { try? FileManager.default.removeItem(at: url) }
+        try finishSplit()
+        guard let target = url(id) else { throw CocoaError(.fileWriteInvalidFileName) }
+        try removeIfPresent(target)
     }
 
     /// The batch's file, or nil for an id that would escape the directory.
@@ -166,7 +176,17 @@ public class LKBatchStore: NSObject {
         let fs = FileManager.default
         let journal = directory.appendingPathComponent(".split", isDirectory: true)
         guard fs.fileExists(atPath: journal.path) else { return }
-        let parent = try String(contentsOf: journal.appendingPathComponent(".parent"), encoding: .utf8)
+        let parent: String
+        do {
+            parent = try String(contentsOf: journal.appendingPathComponent(".parent"), encoding: .utf8)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            // Cache eviction can remove the transaction metadata. Keep it until the normal TTL.
+            let attributes = try fs.attributesOfItem(atPath: journal.path)
+            guard let modified = attributes[.modificationDate] as? Date,
+                  modified < Date().addingTimeInterval(-maxAge) else { throw error }
+            try fs.removeItem(at: journal)
+            return
+        }
         guard let original = url(parent) else { throw CocoaError(.fileReadCorruptFile) }
         for key in try fs.contentsOfDirectory(atPath: journal.path) where key != ".parent" {
             guard let target = url(key) else { throw CocoaError(.fileReadCorruptFile) }
@@ -184,13 +204,12 @@ public class LKBatchStore: NSObject {
         var total = 0
         let cutoff = Date().addingTimeInterval(-maxAge)
 
-        for id in pending() {
+        for id in (try? pending()) ?? [] {
             let path = directory.appendingPathComponent(id)
             let attributes = try? FileManager.default.attributesOfItem(atPath: path.path)
             let modified = attributes?[.modificationDate] as? Date ?? Date()
             let bytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
-            if modified < cutoff {
-                remove(id: id)
+            if modified < cutoff, (try? remove(id: id)) != nil {
                 evicted.append(id)
                 continue
             }
@@ -199,11 +218,14 @@ public class LKBatchStore: NSObject {
         }
 
         var index = 0
-        while (total > maxBytes || sizes.count - index > maxBatches) && sizes.count - index > 1 {
+        var count = sizes.count
+        while index < sizes.count && count > 1 && (total > maxBytes || count > maxBatches) {
             let oldest = sizes[index]
-            remove(id: oldest.id)
-            evicted.append(oldest.id)
-            total -= oldest.bytes
+            if (try? remove(id: oldest.id)) != nil {
+                evicted.append(oldest.id)
+                total -= oldest.bytes
+                count -= 1
+            }
             index += 1
         }
         return evicted

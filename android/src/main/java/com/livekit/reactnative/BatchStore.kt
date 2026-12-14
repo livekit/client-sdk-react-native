@@ -1,6 +1,7 @@
 package com.livekit.reactnative
 
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
@@ -59,29 +60,31 @@ internal class BatchStore(
         prune()
     }
 
+    private fun names(): List<String> = directory.list()?.toList()
+        ?: if (directory.parentFile?.list()?.contains(directory.name) == false) emptyList()
+        else throw IOException("cannot list telemetry cache")
+
     fun pending(): List<String> = synchronized(lock) {
-        try {
-            finishSplit()
-            directory.list()?.filterNot { it.endsWith(".tmp") || it == ".split" }?.sorted() ?: emptyList()
-        } catch (_: IOException) {
-            emptyList()
-        }
+        finishSplit()
+        names().filterNot { it.endsWith(".tmp") || it == ".split" }.sorted()
     }
 
     fun read(id: String): ByteArray? = synchronized(lock) {
+        finishSplit()
+        val source = file(id) ?: throw IOException("invalid batch id")
         try {
-            finishSplit()
-            file(id)?.takeIf { it.isFile }?.readBytes()
-        } catch (_: IOException) {
+            source.readBytes()
+        } catch (error: FileNotFoundException) {
+            // FileInputStream also throws this for permission failures.
+            if (id in names()) throw error
             null
         }
     }
 
-    fun remove(id: String) {
-        synchronized(lock) {
-            finishSplit()
-            file(id)?.delete()
-        }
+    fun remove(id: String): Unit = synchronized(lock) {
+        finishSplit()
+        val target = file(id) ?: throw IOException("invalid batch id")
+        if (!target.delete() && id in names()) throw IOException("cannot remove telemetry batch")
     }
 
     /** The batch's file, or null for an id that would escape the directory. */
@@ -149,8 +152,15 @@ internal class BatchStore(
         finishPurge()
         val journal = File(directory, ".split")
         if (!journal.exists()) return
-        val parent = file(File(journal, ".parent").readText()) ?: throw IOException("invalid split parent")
         val entries = journal.listFiles() ?: throw IOException("cannot read committed split")
+        if (entries.none { it.name == ".parent" }) {
+            // Eviction can remove the transaction metadata. Preserve it until the normal TTL.
+            val modified = journal.lastModified()
+            if (modified > 0 && modified < System.currentTimeMillis() - maxAgeMillis &&
+                journal.deleteRecursively()) return
+            throw IOException("missing split parent")
+        }
+        val parent = file(File(journal, ".parent").readText()) ?: throw IOException("invalid split parent")
         for (part in entries) {
             if (part.name == ".parent") continue
             val target = file(part.name) ?: throw IOException("invalid split part")
@@ -169,10 +179,10 @@ internal class BatchStore(
         val kept = mutableListOf<Pair<String, Long>>()
         var total = 0L
 
-        for (id in pending()) {
+        val ids = try { pending() } catch (_: IOException) { return evicted }
+        for (id in ids) {
             val file = File(directory, id)
-            if (file.lastModified() < cutoff) {
-                file.delete()
+            if (file.lastModified() < cutoff && file.delete()) {
                 evicted.add(id)
                 continue
             }
@@ -181,11 +191,14 @@ internal class BatchStore(
         }
 
         var index = 0
-        while ((total > maxBytes || kept.size - index > maxBatches) && kept.size - index > 1) {
+        var count = kept.size
+        while (index < kept.size && count > 1 && (total > maxBytes || count > maxBatches)) {
             val (id, bytes) = kept[index]
-            remove(id)
-            evicted.add(id)
-            total -= bytes
+            if (File(directory, id).delete()) {
+                evicted.add(id)
+                total -= bytes
+                count--
+            }
             index += 1
         }
         return evicted

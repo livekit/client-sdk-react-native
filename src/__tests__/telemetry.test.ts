@@ -64,7 +64,7 @@ function mockNative(NativeModules: any) {
     batchStoreReplace: jest.fn().mockReturnValue(true),
     batchStorePending: jest.fn().mockReturnValue([]),
     batchStoreRead: jest.fn().mockReturnValue(null),
-    batchStoreRemove: jest.fn(),
+    batchStoreRemove: jest.fn().mockReturnValue(true),
     batchStoreClear: jest.fn().mockReturnValue(true),
   };
   NativeModules.LivekitReactNativeModule = native;
@@ -197,6 +197,30 @@ describe('the host storage', () => {
     expect(store.replace?.('parent', parts)).toBe(false);
     expect(native.batchStorePut).not.toHaveBeenCalled();
     expect(native.batchStoreRemove).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes unavailable storage, a failed deletion and an absent batch', () => {
+    const { registerTelemetry, configureTelemetryHost, NativeModules } = load();
+    const native = mockNative(NativeModules);
+    registerTelemetry();
+    const store = hostOf(configureTelemetryHost).storage!;
+    native.batchStorePending.mockReturnValueOnce(null);
+    expect(() => store.pending()).toThrow('telemetry cache list failed');
+    native.batchStoreRead.mockReturnValueOnce('!');
+    expect(() => store.read('batch')).toThrow('telemetry cache read failed');
+    native.batchStoreRemove.mockReturnValueOnce(false);
+    expect(() => store.remove('batch')).toThrow(
+      'telemetry cache remove failed'
+    );
+    native.batchStorePending.mockReturnValue(['batch']);
+    expect(() => store.read('batch')).toThrow('telemetry cache read failed');
+    native.batchStoreRemove.mockReturnValueOnce(null);
+    expect(() => store.remove('batch')).toThrow(
+      'telemetry cache remove failed'
+    );
+    native.batchStoreRead.mockReturnValueOnce('AQ==');
+    expect(store.read('batch')).toEqual(new Uint8Array([1]));
+    expect(store.read('missing')).toBeUndefined();
   });
 
   it('omits replace on an older native binary and requires a confirmed purge', () => {

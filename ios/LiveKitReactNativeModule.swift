@@ -17,7 +17,7 @@ public class LivekitReactNativeModule: RCTEventEmitter {
     private var observer: (id: NSNumber, state: LKDeviceState)?
     private var invalidated = false
 
-    /// SPEC's cache budget: 4 MiB across at most 512 batches, nothing older than a day.
+    /// Cache budget of 4 MiB, 512 batches and one day (livekit-telemetry/SPEC.md in rust-sdks).
     private lazy var batchStore = LKBatchStore(maxBytes: 4 * 1024 * 1024,
                                                maxBatches: 512,
                                                maxAgeSeconds: 24 * 60 * 60)
@@ -308,21 +308,25 @@ public class LivekitReactNativeModule: RCTEventEmitter {
     }
 
     @objc(batchStorePending)
-    public func batchStorePending() -> [String] {
-        batchStore.pending()
+    public func batchStorePending() -> [String]? {
+        try? batchStore.pending()
     }
 
     @objc(batchStoreRead:)
     public func batchStoreRead(_ id: String) -> String? {
-        batchStore.read(id: id)?.base64EncodedString()
+        do {
+            return try batchStore.read(id: id)?.base64EncodedString()
+        } catch {
+            // A one-character string cannot be base64. Null is reserved for a missing batch.
+            return "!"
+        }
     }
 
     // A blocking synchronous method must return an *object*: the TurboModule interop retains
     // whatever it gets back, so a `Bool` return is read as a pointer and segfaults the app.
     @objc(batchStoreRemove:)
-    public func batchStoreRemove(_ id: String) -> Any? {
-        batchStore.remove(id: id)
-        return nil
+    public func batchStoreRemove(_ id: String) -> NSNumber {
+        NSNumber(value: (try? batchStore.remove(id: id)) != nil)
     }
 
     @objc(batchStoreClear)

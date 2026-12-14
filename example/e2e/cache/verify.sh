@@ -37,10 +37,28 @@ printf b > "$queue/.split/second"
 [[ $(run read first) == a && $(run read second) == b && $(run read neighbor) == c ]]
 [[ $(run replace right x a y b) == false ]]
 
+# An unreadable batch remains present. Restore access and read its original bytes.
+chmod 000 "$queue/neighbor"
+[[ $(run read neighbor) == unavailable && $(run list) == first,neighbor,right,second ]]
+chmod 600 "$queue/neighbor"
+[[ $(run read neighbor) == c && $(run read absent) == "-" ]]
+chmod 000 "$queue"
+[[ $(run list) == unavailable && $(run read neighbor) == unavailable ]]
+chmod 500 "$queue"
+[[ $(run remove neighbor) == unavailable && $(run read neighbor) == c ]]
+chmod 700 "$queue"
+[[ $(run remove first) == ok && $(run remove first) == ok ]]
+# An evicted journal manifest is recoverable after the cache age limit; unrelated batches survive.
+mkdir "$queue/.split"
+printf z > "$queue/.split/orphan"
+[[ $(run list) == unavailable ]]
+touch -t 200001010000 "$queue/.split"
+[[ $(run list) == neighbor,right,second && $(run read neighbor) == c ]]
+
 # The marker can be written while the queue cannot be deleted. Relaunches must see no batches.
 chmod 500 "$queue"
 [[ $(run clear) == false && -f "$work/state/purge" ]]
-[[ -f "$queue/neighbor" && $(run list) == "" && $(run read neighbor) == "-" ]]
+[[ -f "$queue/neighbor" && $(run list) == unavailable && $(run read neighbor) == unavailable ]]
 chmod 700 "$queue"
 [[ $(run list) == "" && ! -e "$work/state/purge" && ! -e "$queue/neighbor" ]]
 run put fresh ok

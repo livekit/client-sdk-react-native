@@ -42,7 +42,7 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
      * The write-ahead cache `livekit-client`'s pipeline stores batches in. Synchronous, because its
      * queue path has no await in it; base64 because the bridge does not carry bytes.
      *
-     * SPEC's budget: 4 MiB across at most 512 batches, nothing older than a day.
+     * Cache budget of 4 MiB, 512 batches and one day (livekit-telemetry/SPEC.md in rust-sdks).
      */
     private val batchStore by lazy {
         BatchStore(
@@ -75,30 +75,40 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
                 Base64.decode(body as? String ?: return false, Base64.NO_WRAP)
             }
             batchStore.replace(id, bodies)
-        } catch (_: IllegalArgumentException) {
+        } catch (_: Exception) {
             false
         }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun batchStorePending(): WritableArray {
-        val out = Arguments.createArray()
-        batchStore.pending().forEach { out.pushString(it) }
-        return out
+    fun batchStorePending(): WritableArray? = try {
+        Arguments.createArray().also { out -> batchStore.pending().forEach { out.pushString(it) } }
+    } catch (_: Exception) {
+        null
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun batchStoreRead(id: String): String? =
+    fun batchStoreRead(id: String): String? = try {
         batchStore.read(id)?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
-
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun batchStoreRemove(id: String): Boolean {
-        batchStore.remove(id)
-        return true
+    } catch (_: Exception) {
+        // A one-character string cannot be base64. Null is reserved for a missing batch.
+        "!"
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun batchStoreClear(): Boolean = batchStore.clear()
+    fun batchStoreRemove(id: String): Boolean = try {
+        batchStore.remove(id)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreClear(): Boolean = try {
+        batchStore.clear()
+    } catch (_: SecurityException) {
+        false
+    }
 
     /**
      * The first state comes back on the promise rather than as an event — an event sent from inside

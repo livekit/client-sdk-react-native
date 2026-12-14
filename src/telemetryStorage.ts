@@ -27,13 +27,27 @@ export function nativeBatchStore(): TelemetryStorage | undefined {
       }
       return evicted;
     },
-    pending: () => native.batchStorePending() ?? [],
+    pending: () => {
+      const ids: string[] | null = native.batchStorePending();
+      if (!ids) throw new Error('telemetry cache list failed');
+      return ids;
+    },
     read: (id) => {
       const body = native.batchStoreRead(id);
+      if (body === '!' || (body == null && store.pending().includes(id))) {
+        throw new Error('telemetry cache read failed');
+      }
       return body == null ? undefined : toByteArray(body);
     },
     remove: (id) => {
-      native.batchStoreRemove(id);
+      const removed = native.batchStoreRemove(id);
+      // Older iOS binaries returned null even on success.
+      if (
+        removed === false ||
+        (removed == null && store.pending().includes(id))
+      ) {
+        throw new Error('telemetry cache remove failed');
+      }
     },
     clear: () => {
       if (native.batchStoreClear() !== true) {
