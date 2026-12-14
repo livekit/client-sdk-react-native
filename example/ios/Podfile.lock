@@ -2791,7 +2791,7 @@ SPEC CHECKSUMS:
   fmt: a40bb5bd0294ea969aaaba240a927bd33d878cdd
   glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
   hermes-engine: 273e30e7fb618279934b0b95ffab60ecedb7acf5
-  livekit-react-native: aa6512cf80d06f154e4f9a88475f0d6960b870de
+  livekit-react-native: 513030bc8a0d7a48e49ff0edbcb5045c4726d0a1
   livekit-react-native-webrtc: 8f2e63436ce31345acc0bc19cd63542a0cd65198
   LiveKitWebRTC: 273ccc71c520e9cf6f28ff42e402940b71e3e34d
   RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
