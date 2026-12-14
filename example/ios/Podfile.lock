@@ -8,7 +8,7 @@ PODS:
   - hermes-engine (0.82.1):
     - hermes-engine/Pre-built (= 0.82.1)
   - hermes-engine/Pre-built (0.82.1)
-  - livekit-react-native (3.1.1):
+  - livekit-react-native (3.2.0):
     - boost
     - DoubleConversion
     - fast_float
@@ -2791,10 +2791,10 @@ SPEC CHECKSUMS:
   fmt: a40bb5bd0294ea969aaaba240a927bd33d878cdd
   glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
   hermes-engine: 273e30e7fb618279934b0b95ffab60ecedb7acf5
-  livekit-react-native: 3974c9e4cd85b98bed8ba6ae896201081faa2050
+  livekit-react-native: aa6512cf80d06f154e4f9a88475f0d6960b870de
   livekit-react-native-webrtc: 8f2e63436ce31345acc0bc19cd63542a0cd65198
   LiveKitWebRTC: 273ccc71c520e9cf6f28ff42e402940b71e3e34d
-  RCT-Folly: 59ec0ac1f2f39672a0c6e6cecdd39383b764646f
+  RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
   RCTDeprecation: f17e2ebc07876ca9ab8eb6e4b0a4e4647497ae3a
   RCTRequired: e2c574c1b45231f7efb0834936bd609d75072b63
   RCTTypeSafety: c693294e3993056955c3010eb1ebc574f1fcded6
@@ -2868,4 +2868,4 @@ SPEC CHECKSUMS:
 
 PODFILE CHECKSUM: 893f25f2ed3e362f3ce16f22689b673a1e41ffab
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0
