@@ -265,6 +265,29 @@ async function run() {
         throw new Error(stage);
       }
     }
+    if (config.publisherLeave) {
+      stage = 'publisher leave';
+      const peer = Array.from(room.remoteParticipants.values()).find(
+        (participant) => participant.videoTrackPublications.size > 0
+      );
+      // Use synthetic values to exercise SDK warning scrubbing before export.
+      room.log.warn(
+        'rn privacy probe https://fixture-user:fixture-pass@example.invalid/?access_token=fixture-token'
+      );
+      await report('release publisher', { timeMs: Date.now() });
+      const expires = Date.now() + 20000;
+      while (
+        peer &&
+        room.remoteParticipants.has(peer.identity) &&
+        Date.now() < expires
+      )
+        await sleep(100);
+      if (!peer || room.remoteParticipants.has(peer.identity))
+        throw new Error(stage);
+      await report('publisher left', {
+        weakRef: typeof WeakRef !== 'undefined',
+      });
+    }
     await room.disconnect();
     stage = 'offline cache';
     const pendingBatches = pending();

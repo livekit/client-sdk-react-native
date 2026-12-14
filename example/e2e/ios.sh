@@ -36,7 +36,7 @@ for port in 7880 19460; do
 done
 for args in positive disabled; do
   options=()
-  if [[ "$args" == disabled ]]; then options+=(--disable before); fi
+  if [[ "$args" == disabled ]]; then options+=(--disable before); else options+=(--publisher-leave); fi
   python3 example/e2e/telemetry_runner.py ios --collector http://127.0.0.1:19460 \
     --receipt "$work/$args.json" ${options[@]+"${options[@]}"} > "$work/$args.log" &
   runner=$!
