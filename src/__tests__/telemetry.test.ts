@@ -91,6 +91,20 @@ describe('registerTelemetry', () => {
     expect(host.endpoint).toBeUndefined();
   });
 
+  it('identifies Android by OS release and model', () => {
+    const { registerTelemetry, configureTelemetryHost, Platform } = load();
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest
+      .spyOn(Platform, 'constants', 'get')
+      .mockReturnValue({ Release: '16', Model: 'Pixel' });
+    registerTelemetry();
+    expect(hostOf(configureTelemetryHost).sdk).toMatchObject({
+      os: 'android',
+      osVersion: '16',
+      deviceModel: 'Pixel',
+    });
+  });
+
   it('still configures without native modules: no cache, app state only', () => {
     const { registerTelemetry, configureTelemetryHost, NativeModules } = load();
     delete NativeModules.LivekitReactNativeModule;
