@@ -45,7 +45,7 @@ def main():
     parser.add_argument("--grantless", action="store_true")
     parser.add_argument("--grantless-sibling", action="store_true")
     parser.add_argument("--hold-sibling-grant", action="store_true", help="Hold the sibling Room on its initially grantless token and record when staging offers refresh")
-    parser.add_argument("--reconnect", choices=["resume-reconnect", "full-reconnect"], default="full-reconnect")
+    parser.add_argument("--reconnect", choices=["signal-reconnect", "resume-reconnect", "full-reconnect"], default="full-reconnect")
     parser.add_argument("--collector", help="Local collector URL for self-hosted CI")
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()

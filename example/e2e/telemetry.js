@@ -222,16 +222,23 @@ async function run() {
     await room.simulateScenario(config.reconnect);
     await sleep(45000);
     stage = 'media';
-    let bytes = 0;
-    for (const peer of room.remoteParticipants.values()) {
-      const track = Array.from(peer.videoTrackPublications.values()).find(
-        (pub) => pub.track
-      )?.track;
-      const stats = await track?.getRTCStatsReport();
-      stats?.forEach((row) => {
-        if (row.type === 'inbound-rtp') bytes += row.bytesReceived || 0;
-      });
-    }
+    const received = async () => {
+      let total = 0;
+      for (const peer of room.remoteParticipants.values()) {
+        const track = Array.from(peer.videoTrackPublications.values()).find(
+          (pub) => pub.track
+        )?.track;
+        const stats = await track?.getRTCStatsReport();
+        stats?.forEach((row) => {
+          if (row.type === 'inbound-rtp') total += row.bytesReceived || 0;
+        });
+      }
+      return total;
+    };
+    const previousBytes = await received();
+    await sleep(2000);
+    const bytes = await received();
+    const receivedAfterReconnect = bytes - previousBytes;
     const transport = room.engine.pcManager;
     const peerConnections = [
       transport?.publisher,
@@ -239,11 +246,12 @@ async function run() {
     ].filter((pc) => pc?.getConnectionState() === 'connected').length;
     await report('media', {
       bytes,
+      receivedAfterReconnect,
       reconnects,
       peerConnections,
       connectionState: room.state,
     });
-    if (!bytes || !reconnects) throw new Error(stage);
+    if (receivedAfterReconnect <= 0 || !reconnects) throw new Error(stage);
     stage = 'peer connections';
     if (peerConnections !== (config.singlePC ? 1 : 2)) throw new Error(stage);
     if (sibling) {
@@ -271,6 +279,7 @@ async function run() {
     }
     await report('finished', {
       bytes,
+      receivedAfterReconnect,
       reconnects,
       peerConnections,
       pendingBatches,

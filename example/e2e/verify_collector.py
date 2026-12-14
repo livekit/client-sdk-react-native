@@ -30,7 +30,7 @@ def records(capture, marker):
 def verify(capture, positive, disabled):
     for receipt in [positive, disabled]:
         finish = receipt["events"][-1]
-        assert finish["stage"] == "finished" and finish["bytes"] > 0 and finish["reconnects"] > 0
+        assert finish["stage"] == "finished" and finish["receivedAfterReconnect"] > 0 and finish["reconnects"] > 0
         assert next(e for e in receipt["events"] if e["stage"] == "startup")["hermes"]
 
     logs, spans = records(capture, positive["marker"])
