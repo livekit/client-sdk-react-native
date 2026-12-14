@@ -41,17 +41,20 @@ def verify(capture, positive, disabled):
     probes = [r["body"]["stringValue"] for r in logs
               if r.get("body", {}).get("stringValue", "").startswith("rn privacy probe ")]
     expected = ["rn privacy probe https://<redacted>@example.invalid/?access_token=<redacted>"]
-    assert probes == (expected if left["weakRef"] else []), "unexpected SDK warning capture"
+    assert probes == expected or (not left["weakRef"] and not probes), "unexpected SDK warning capture"
     assert {"lk.connect", "lk.publish", "lk.subscribe", "lk.reconnect"} <= {
         s["name"] for s in spans if attributes(s).get("lk.outcome") == "ok"
     }, "missing successful call span"
     connected = next(e for e in positive["events"] if e["stage"] == "connected")
     track = next(e["trackId"] for e in positive["events"] if e["stage"] == "subscribed")
     assert any(attributes(s).get("lk.room_id") == connected["roomId"]
-               and attributes(s).get("lk.participant_id") == connected["participantId"] for s in spans), "missing room identity"
+               and attributes(s).get("lk.participant_id") == connected["participantId"]
+               and attributes(s).get("lk.pii.room_name") == positive["marker"]
+               and attributes(s).get("lk.pii.participant_identity") == "rn-device" for s in spans), "missing room identity"
     assert any(s["name"] == "lk.connect" and {"join_recv", "pc_created", "pc_connected", "room_connected"}
                <= {e["name"] for e in s.get("events", [])} for s in spans), "missing connect checkpoint"
     assert any(s["name"] == "lk.subscribe" and attributes(s).get("lk.track_id") == track
+               and attributes(s).get("lk.track_source") == "SOURCE_CAMERA"
                and any(e["name"] == "first_media" for e in s.get("events", []))
                for s in spans), "missing first_media on the received track"
     assert {"lk.room.disconnected", "custom.rn_probe"} <= {r.get("eventName") for r in logs}

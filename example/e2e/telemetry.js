@@ -72,6 +72,9 @@ async function run() {
   let sibling;
   const siblingRefresh = [];
   const routes = {};
+  const requestCount = () =>
+    Object.values(routes).reduce((sum, route) => sum + route.requests, 0);
+  let requestsAtDisable;
   try {
     const readConfig = () => fetch(runner + '/config/' + Platform.OS);
     let response;
@@ -218,6 +221,20 @@ async function run() {
     if (!video) throw new Error(stage);
     await report('subscribed', { trackId: video.sid });
     await sleep(45000);
+    if (config.disabled === 'active') {
+      if (!config.collector) {
+        const uploadDeadline = Date.now() + 90000;
+        while ((!routes.logs || !routes.traces) && Date.now() < uploadDeadline)
+          await sleep(250);
+        if (!routes.logs || !routes.traces)
+          throw new Error('missing enabled upload before active opt-out');
+      }
+      requestsAtDisable = requestCount();
+      optOut();
+      room.setTelemetryAttribute('app.call_id', config.afterDisableMarker);
+      room.emitTelemetryEvent('after_disable');
+      await report('disabled while connected', { requestsAtDisable });
+    }
     stage = 'reconnect';
     await room.simulateScenario(config.reconnect);
     await sleep(45000);
@@ -300,7 +317,14 @@ async function run() {
     if (config.offlineTelemetry && !(offlineRequests && pendingBatches)) {
       throw new Error('offline cache');
     }
+    const requestsAfterDisable =
+      requestsAtDisable === undefined
+        ? undefined
+        : requestCount() - requestsAtDisable;
+    if (requestsAfterDisable > 0)
+      throw new Error('upload after active opt-out');
     await report('finished', {
+      requestsAfterDisable,
       bytes,
       receivedAfterReconnect,
       reconnects,

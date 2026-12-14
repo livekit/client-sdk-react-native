@@ -39,7 +39,7 @@ def main():
     parser.add_argument("platform", choices=["ios", "android"])
     parser.add_argument("--port", type=int, default=19458, help="Host port forwarded to device loopback:19458")
     parser.add_argument("--single-pc", action="store_true")
-    parser.add_argument("--disable", choices=["before", "after"])
+    parser.add_argument("--disable", choices=["before", "after", "active"])
     parser.add_argument("--inspect-cache", action="store_true", help="Record native cache counts")
     parser.add_argument("--offline-telemetry", action="store_true", help="Fail ingest requests in the test app to exercise durable replay")
     parser.add_argument("--publisher-leave", action="store_true", help="Have the remote media publisher leave before the receiving Room disconnects")
@@ -64,6 +64,9 @@ def main():
         "clientWrite": not args.grantless, "collectorOverride": bool(args.collector),
         "reconnect": args.reconnect, "offlineTelemetry": args.offline_telemetry, "marker": marker, "started": int(time.time()), "events": [],
     }
+    if args.disable == "active":
+        config["afterDisableMarker"] = marker + "-after-disable"
+        receipt["afterDisableMarker"] = config["afterDisableMarker"]
     if args.grantless_sibling or args.hold_sibling_grant:
         config["holdSiblingGrant"] = args.hold_sibling_grant
         receipt["holdSiblingGrant"] = args.hold_sibling_grant
