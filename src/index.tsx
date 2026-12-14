@@ -27,7 +27,8 @@ import AudioSession, {
 import type { AudioConfiguration } from './audio/AudioSession';
 import { PixelRatio, Platform } from 'react-native';
 import { setupIOSAudioManagement } from './audio/AudioManager';
-import { setWrapperSdkInfo, type LiveKitReactNativeInfo } from 'livekit-client';
+import * as client from 'livekit-client';
+import type { LiveKitReactNativeInfo } from 'livekit-client';
 import { version } from './version';
 import type { LogLevel, SetLogLevelOptions } from './logger';
 import RNE2EEManager from './e2ee/RNE2EEManager';
@@ -115,7 +116,7 @@ function livekitRegisterGlobals() {
 
   // @ts-ignore
   global.LiveKitReactNativeGlobal = lkGlobal;
-  setWrapperSdkInfo({ sdk: 'REACT_NATIVE', version });
+  client.setWrapperSdkInfo?.({ sdk: 'REACT_NATIVE', version });
 }
 
 function fixWebrtcAdapter() {

@@ -93,7 +93,7 @@ let configured = false;
  * Hands `livekit-client`'s telemetry pipeline this platform's resource names, file cache and device
  * state. Called by {@link registerGlobals}; wired once, and a failure is ignored so
  * telemetry never stops an app from starting. `endpoint` is for local runs against a collector
- * (see the PR's Local testing) and re-applies the host.
+ * and re-applies the host.
  */
 export function registerTelemetry(options: { endpoint?: string } = {}) {
   if (configured && options.endpoint === undefined) {

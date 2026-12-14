@@ -330,6 +330,8 @@ Additional documentation for the LiveKit SDK can be found at https://docs.liveki
 
 ## Client telemetry and data collection
 
+The wrapper requires `livekit-client` ^2.26.1. Cloud telemetry additionally requires a client build that exports the native telemetry host. Published 2.26.1 supports wrapper signaling identity but lacks that host.
+
 When your LiveKit Cloud project enables client telemetry and the participant's token grants upload access, the SDK sends call diagnostics to that project over HTTPS. Records can include room names, participant identities, room, participant, track and session IDs, connection timings, RTC quality measurements, warnings and errors from the JS client, and app-provided events and attributes. The RN bridge adds SDK and OS versions, Android device model, foreground state, low-power mode, memory pressure and thermal state where available (Android API 29+). The bridge does not monitor battery percentage, network type, audio routes or interruptions. Telemetry adds no runtime permission prompt. The RN package logger and native audio diagnostics stay local.
 
 Use `room.emitTelemetryEvent(name, attributes?)` to record an app event and `room.setTelemetryAttribute(key, value)` to correlate records. Pass `null` to remove an attribute. Disconnecting retires the connection’s attributes. Reapply them before connecting the same Room again. Choose values suitable for your Cloud project. Credential masking in diagnostic text cannot remove arbitrary personal information.
