@@ -7,10 +7,9 @@ import livekit_react_native_webrtc
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-  var window: UIWindow?
-
-  var reactNativeDelegate: ReactNativeDelegate?
-  var reactNativeFactory: RCTReactNativeFactory?
+  private var reactNativeDelegate: ReactNativeDelegate?
+  private var reactNativeFactory: RCTReactNativeFactory?
+  private var initialOptions: [UIApplication.LaunchOptionsKey: Any]?
 
   func application(
     _ application: UIApplication,
@@ -29,17 +28,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
+    initialOptions = launchOptions
+    return true
+  }
 
-
-    window = UIWindow(frame: UIScreen.main.bounds)
-
-    factory.startReactNative(
+  func startReactNative(in window: UIWindow) {
+    reactNativeFactory?.startReactNative(
       withModuleName: "LivekitReactNativeExample",
       in: window,
-      launchOptions: launchOptions
+      launchOptions: initialOptions
     )
+    initialOptions = nil
+  }
+}
 
-    return true
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+             options connectionOptions: UIScene.ConnectionOptions) {
+    guard let windowScene = scene as? UIWindowScene,
+          let app = UIApplication.shared.delegate as? AppDelegate else { return }
+    let window = UIWindow(windowScene: windowScene)
+    self.window = window
+    app.startReactNative(in: window)
   }
 }
 
