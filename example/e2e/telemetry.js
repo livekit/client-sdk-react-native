@@ -1,6 +1,7 @@
 // Alternate Release entry for the example. The device reads short-lived test inputs from
 // the runner over loopback (adb reverse on Android). No credentials go in the bundle.
 import { AppRegistry, NativeModules, Platform } from 'react-native';
+import { toByteArray } from 'base64-js';
 import {
   AudioSession,
   disableTelemetry,
@@ -9,6 +10,7 @@ import {
 } from '@livekit/react-native';
 import { Room, RoomEvent } from 'livekit-client';
 import { registerTelemetry } from '../../src/telemetry';
+import { version } from '../../src/version';
 import { name as appName } from '../app.json';
 
 let runner = 'http://127.0.0.1:19458';
@@ -20,10 +22,21 @@ const report = (stage, details = {}) =>
     body: JSON.stringify({ platform: Platform.OS, stage, ...details }),
   });
 
+function clientWrite(token) {
+  const part = token.split('.')[1];
+  const bytes = toByteArray(part.padEnd(Math.ceil(part.length / 4) * 4, '='));
+  return (
+    JSON.parse(String.fromCharCode(...bytes)).observability?.clientWrite ===
+    true
+  );
+}
+
 async function run() {
   let stage = 'configuration';
   let room;
   let sibling;
+  const siblingRefresh = [];
+  const routes = {};
   try {
     const readConfig = () => fetch(runner + '/config/' + Platform.OS);
     let response;
@@ -38,15 +51,30 @@ async function run() {
     if (!response.ok) throw new Error('runner configuration rejected');
     const config = await response.json();
     let offlineRequests = 0;
-    if (config.offlineTelemetry) {
-      // Simulate an unreachable ingest behind its real URL. Signaling and media stay online.
+    if (!config.collector) {
+      // Only record the two filter labels; request headers and payloads contain private data.
       const fetchOnline = global.fetch;
       const ingest =
         'https://' + new URL(config.url).host + '/observability/client/';
       global.fetch = (url, options) => {
         if (typeof url === 'string' && url.startsWith(ingest)) {
-          offlineRequests++;
-          return Promise.reject(new TypeError('simulated offline ingest'));
+          const endpoint = new URL(url);
+          const kind = /\/(logs|traces)\/otlp\/v0$/.exec(
+            endpoint.pathname
+          )?.[1];
+          if (kind) {
+            const matches =
+              endpoint.searchParams.get('sdk') === 'reactnative' &&
+              endpoint.searchParams.get('version') === version;
+            routes[kind] = {
+              requests: (routes[kind]?.requests ?? 0) + 1,
+              allLabelsMatch: matches && (routes[kind]?.allLabelsMatch ?? true),
+            };
+          }
+          if (config.offlineTelemetry) {
+            offlineRequests++;
+            return Promise.reject(new TypeError('simulated offline ingest'));
+          }
         }
         return fetchOnline(url, options);
       };
@@ -95,6 +123,23 @@ async function run() {
       stage = 'grantless sibling';
       sibling = new Room({ singlePeerConnection: config.singlePC });
       sibling.setTelemetryAttribute('app.call_id', config.siblingMarker);
+      const signal = sibling.engine.client;
+      const emit = signal.emit;
+      const joinedAt = global.performance.now();
+      if (clientWrite(config.siblingToken))
+        throw new Error('unexpected initial grant');
+      // Observe the server's refresh in both controls. The held control keeps the original
+      // signed token on this test Room so staging cannot upgrade it during the measurement.
+      signal.emit = function (event, ...args) {
+        if (event === 'tokenRefresh') {
+          siblingRefresh.push({
+            elapsedMs: global.performance.now() - joinedAt,
+            clientWrite: clientWrite(args[0]),
+          });
+          if (config.holdSiblingGrant) return false;
+        }
+        return emit.call(this, event, ...args);
+      };
       await sibling.connect(config.url, config.siblingToken);
       sibling.emitTelemetryEvent('sibling_probe');
       await report('sibling connected');
@@ -146,6 +191,17 @@ async function run() {
     if (!bytes || !reconnects) throw new Error(stage);
     stage = 'peer connections';
     if (peerConnections !== (config.singlePC ? 1 : 2)) throw new Error(stage);
+    if (sibling) {
+      stage = 'sibling grant';
+      const originalToken = sibling.engine.token === config.siblingToken;
+      await report('sibling permission', { originalToken, siblingRefresh });
+      if (
+        config.holdSiblingGrant &&
+        (!originalToken || !siblingRefresh.some((grant) => grant.clientWrite))
+      ) {
+        throw new Error(stage);
+      }
+    }
     await room.disconnect();
     stage = 'offline cache';
     const pendingBatches = pending();
@@ -158,11 +214,12 @@ async function run() {
       peerConnections,
       pendingBatches,
       offlineRequests,
+      routes,
     });
   } catch (error) {
     // Keep a local breadcrumb if the controller itself is unreachable.
     console.error('Telemetry example failed at', stage, error?.name);
-    await report('failed', { at: stage, kind: error?.name });
+    await report('failed', { at: stage, kind: error?.name, routes });
   } finally {
     await sibling?.disconnect();
     await room?.disconnect();

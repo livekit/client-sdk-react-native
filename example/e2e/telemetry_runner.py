@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--offline-telemetry", action="store_true", help="Fail ingest requests in the test app to exercise durable replay")
     parser.add_argument("--grantless", action="store_true")
     parser.add_argument("--grantless-sibling", action="store_true")
+    parser.add_argument("--hold-sibling-grant", action="store_true", help="Hold the sibling Room on its initially grantless token and record when staging offers refresh")
     parser.add_argument("--reconnect", choices=["resume-reconnect", "full-reconnect"], default="full-reconnect")
     parser.add_argument("--collector", help="Local collector URL for self-hosted CI")
     parser.add_argument("--receipt", required=True, type=Path)
@@ -62,7 +63,9 @@ def main():
         "clientWrite": not args.grantless, "collectorOverride": bool(args.collector),
         "reconnect": args.reconnect, "offlineTelemetry": args.offline_telemetry, "marker": marker, "started": int(time.time()), "events": [],
     }
-    if args.grantless_sibling:
+    if args.grantless_sibling or args.hold_sibling_grant:
+        config["holdSiblingGrant"] = args.hold_sibling_grant
+        receipt["holdSiblingGrant"] = args.hold_sibling_grant
         config["siblingMarker"] = marker + "-sibling"
         receipt["siblingMarker"] = config["siblingMarker"]
     finished = False
@@ -79,7 +82,7 @@ def main():
                 self.send_error(404)
                 return
             launch = {**config, "token": join_token(room, not args.grantless)}
-            if args.grantless_sibling:
+            if args.grantless_sibling or args.hold_sibling_grant:
                 launch["siblingToken"] = join_token(room, False, "rn-grantless")
             body = json.dumps(launch).encode()
             self.send_response(200)
