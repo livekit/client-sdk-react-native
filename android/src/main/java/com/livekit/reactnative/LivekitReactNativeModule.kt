@@ -1,6 +1,7 @@
 package com.livekit.reactnative
 
 import android.media.AudioAttributes
+import android.util.Base64
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -8,6 +9,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.livekit.reactnative.audio.AudioDeviceKind
 import com.livekit.reactnative.audio.AudioManagerUtils
@@ -19,6 +21,7 @@ import com.livekit.reactnative.audio.processing.MultibandVolumeProcessor
 import com.livekit.reactnative.audio.processing.VolumeProcessor
 import io.livekit.reactnative.webrtc.WebRTCModuleOptions
 import livekit.org.webrtc.audio.WebRtcAudioTrackHelper
+import java.io.File
 import java.lang.Thread.sleep
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
@@ -31,6 +34,122 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
 
     val audioSinkManager = AudioSinkManager(reactContext)
     val audioManager = AudioSwitchManager(reactContext.applicationContext)
+
+    private var observer: Pair<Double, DeviceStateMonitor>? = null
+    private var invalidated = false
+
+    /**
+     * The write-ahead cache `livekit-client`'s pipeline stores batches in. Synchronous, because its
+     * queue path has no await in it; base64 because the bridge does not carry bytes.
+     *
+     * Cache budget of 4 MiB, 512 batches and one day (livekit-telemetry/SPEC.md in rust-sdks).
+     */
+    private val batchStore by lazy {
+        BatchStore(
+            File(reactContext.cacheDir, "livekit-telemetry"),
+            File(reactContext.noBackupFilesDir, "livekit-telemetry-purge"),
+            4L * 1024 * 1024, 512, 24L * 60 * 60 * 1000,
+        )
+    }
+
+    /**
+     * Answers null, never an empty list, when the batch could not be written; JavaScript turns that
+     * into a thrown error so the pipeline counts the loss.
+     */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStorePut(id: String, body: String): WritableArray? {
+        val evicted = try {
+            batchStore.put(id, Base64.decode(body, Base64.NO_WRAP))
+        } catch (error: Exception) {
+            return null
+        }
+        val out = Arguments.createArray()
+        evicted.forEach { out.pushString(it) }
+        return out
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreReplace(id: String, parts: ReadableMap): Boolean {
+        return try {
+            val bodies = parts.toHashMap().mapValues { (_, body) ->
+                Base64.decode(body as? String ?: return false, Base64.NO_WRAP)
+            }
+            batchStore.replace(id, bodies)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStorePending(): WritableArray? = try {
+        Arguments.createArray().also { out -> batchStore.pending().forEach { out.pushString(it) } }
+    } catch (_: Exception) {
+        null
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreRead(id: String): String? = try {
+        batchStore.read(id)?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+    } catch (_: Exception) {
+        // A one-character string cannot be base64. Null is reserved for a missing batch.
+        "!"
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreRemove(id: String): Boolean = try {
+        batchStore.remove(id)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun batchStoreClear(): Boolean = try {
+        batchStore.clear()
+    } catch (_: SecurityException) {
+        false
+    }
+
+    /**
+     * The first state comes back on the promise rather than as an event — an event sent from inside
+     * this call would race the listener JS is registering around it, and be dropped.
+     */
+    @Synchronized
+    @ReactMethod
+    fun startDeviceStateUpdates(id: Double, promise: Promise) {
+        if (invalidated) {
+            promise.resolve(Arguments.createMap())
+            return
+        }
+        observer?.second?.stop()
+        val context = reactApplicationContext
+        val monitor = DeviceStateMonitor(context.applicationContext) { change ->
+            if (!context.hasActiveReactInstance()) return@DeviceStateMonitor
+            val event = Arguments.createMap().apply {
+                putDouble("id", id)
+                putMap("state", Arguments.makeNativeMap(change))
+            }
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit(DeviceStateMonitor.EVENT_NAME, event)
+        }
+        observer = id to monitor
+        try {
+            monitor.start()
+            promise.resolve(Arguments.makeNativeMap(monitor.snapshot()))
+        } catch (error: RuntimeException) {
+            stopDeviceStateUpdates(id)
+            promise.reject("device_state", error)
+        }
+    }
+
+    @Synchronized
+    @ReactMethod
+    fun stopDeviceStateUpdates(id: Double) {
+        if (observer?.first != id) return
+        observer?.second?.stop()
+        observer = null
+    }
+
     override fun getName(): String {
         return "LivekitReactNativeModule"
     }
@@ -229,7 +348,11 @@ class LivekitReactNativeModule(reactContext: ReactApplicationContext) : ReactCon
         WebRTCModuleOptions.getInstance().defaultTrackVolume = volume
     }
 
+    @Synchronized
     override fun invalidate() {
+        invalidated = true
+        observer?.second?.stop()
+        observer = null
         LiveKitReactNative.invalidate(reactApplicationContext)
     }
 }

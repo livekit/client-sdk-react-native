@@ -2,7 +2,10 @@
 
 [packages."@livekit/react-native"]
 path = "."
-versioning.files = ["package.json"]
+versioning.files = [
+    "package.json",
+    { path = "src/version.ts", regex = "version = '(?<version>[^']+)'" },
+]
 release.tag = "{package}@{version}"   # the tags changesets/action created
 publish.registry = "npm"
 

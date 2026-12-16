@@ -7,10 +7,20 @@ struct LKEvents {
     static let kEventVolumeProcessed = "LK_VOLUME_PROCESSED";
     static let kEventMultibandProcessed = "LK_MULTIBAND_PROCESSED";
     static let kEventAudioData = "LK_AUDIO_DATA";
+    static let kEventDeviceState = LKDeviceState.eventName;
 }
 
 @objc(LivekitReactNativeModule)
 public class LivekitReactNativeModule: RCTEventEmitter {
+
+    private let observerLock = NSLock()
+    private var observer: (id: NSNumber, state: LKDeviceState)?
+    private var invalidated = false
+
+    /// Cache budget of 4 MiB, 512 batches and one day (livekit-telemetry/SPEC.md in rust-sdks).
+    private lazy var batchStore = LKBatchStore(maxBytes: 4 * 1024 * 1024,
+                                               maxBatches: 512,
+                                               maxAgeSeconds: 24 * 60 * 60)
 
     // This cannot be initialized in init as self.bridge is given afterwards.
     private var _audioRendererManager: AudioRendererManager? = nil
@@ -256,11 +266,89 @@ public class LivekitReactNativeModule: RCTEventEmitter {
         return nil
     }
 
+    @objc(startDeviceStateUpdates:resolver:rejecter:)
+    public func startDeviceStateUpdates(_ id: NSNumber, resolver resolve: RCTPromiseResolveBlock,
+                                        rejecter reject: RCTPromiseRejectBlock) {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        guard !invalidated else { resolve([:]); return }
+        observer?.state.stop()
+        let state = LKDeviceState { [weak self] change in
+            self?.sendEvent(withName: LKEvents.kEventDeviceState, body: ["id": id, "state": change])
+        }
+        observer = (id, state)
+        resolve(state.snapshot())
+    }
+
+    @objc(stopDeviceStateUpdates:)
+    public func stopDeviceStateUpdates(_ id: NSNumber) {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        guard observer?.id == id else { return }
+        observer?.state.stop()
+        observer = nil
+    }
+
+    /// The write-ahead cache `livekit-client`'s pipeline stores batches in. Synchronous, because
+    /// its queue path has no await in it; base64 because the bridge does not carry bytes.
+    ///
+    /// `put` answers `nil`, never an empty list, when the batch could not be written; JavaScript
+    /// turns that into a thrown error so the pipeline counts the loss. A Swift `throws` cannot
+    /// cross the bridge.
+    @objc(batchStorePut:body:)
+    public func batchStorePut(_ id: String, body: String) -> [String]? {
+        guard let data = Data(base64Encoded: body) else { return nil }
+        return try? batchStore.put(id: id, body: data)
+    }
+
+    @objc(batchStoreReplace:parts:)
+    public func batchStoreReplace(_ id: String, parts: [String: String]) -> NSNumber {
+        let bodies = parts.compactMapValues { Data(base64Encoded: $0) }
+        return NSNumber(value: bodies.count == parts.count && batchStore.replace(id: id, parts: bodies))
+    }
+
+    @objc(batchStorePending)
+    public func batchStorePending() -> [String]? {
+        try? batchStore.pending()
+    }
+
+    @objc(batchStoreRead:)
+    public func batchStoreRead(_ id: String) -> String? {
+        do {
+            return try batchStore.read(id: id)?.base64EncodedString()
+        } catch {
+            // A one-character string cannot be base64. Null is reserved for a missing batch.
+            return "!"
+        }
+    }
+
+    // A blocking synchronous method must return an *object*: the TurboModule interop retains
+    // whatever it gets back, so a `Bool` return is read as a pointer and segfaults the app.
+    @objc(batchStoreRemove:)
+    public func batchStoreRemove(_ id: String) -> NSNumber {
+        NSNumber(value: (try? batchStore.remove(id: id)) != nil)
+    }
+
+    @objc(batchStoreClear)
+    public func batchStoreClear() -> NSNumber {
+        NSNumber(value: batchStore.clear())
+    }
+
+    override public func invalidate() {
+        observerLock.lock()
+        invalidated = true
+        observer?.state.stop()
+        observer = nil
+        observerLock.unlock()
+        super.invalidate()
+    }
+
     override public func supportedEvents() -> [String]! {
         return [
             LKEvents.kEventVolumeProcessed,
             LKEvents.kEventMultibandProcessed,
             LKEvents.kEventAudioData,
+            LKEvents.kEventDeviceState,
         ]
     }
 }

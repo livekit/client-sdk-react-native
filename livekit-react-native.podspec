@@ -11,10 +11,11 @@ Pod::Spec.new do |s|
   s.license      = package["license"]
   s.authors      = package["author"]
 
-  s.platforms    = { :ios => "10.0" }
+  s.platforms    = { :ios => defined?(min_ios_version_supported) ? min_ios_version_supported : "13.0" }
   s.source       = { :git => "https://github.com/livekit/client-sdk-react-native.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift}"
+  s.resource_bundles = { "LiveKitReactNativePrivacy" => ["ios/PrivacyInfo.xcprivacy"] }
   s.public_header_files = "ios/Headers/*.h"
 
   s.framework    = 'AVFAudio'

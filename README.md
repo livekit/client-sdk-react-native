@@ -328,6 +328,20 @@ const styles = StyleSheet.create({
 
 Additional documentation for the LiveKit SDK can be found at https://docs.livekit.io/
 
+## Client telemetry and data collection
+
+The wrapper requires `livekit-client` ^2.26.1. Cloud telemetry additionally requires a client build that exports the native telemetry host. Published 2.26.1 supports wrapper signaling identity but lacks that host.
+
+When your LiveKit Cloud project enables client telemetry and the participant's token grants upload access, the SDK sends call diagnostics to that project over HTTPS. Records can include room names, participant identities, room, participant, track and session IDs, connection timings, RTC quality measurements, warnings and errors from the JS client, and app-provided events and attributes. The RN bridge adds SDK and OS versions, Android device model, foreground state, low-power mode, memory pressure and thermal state where available (Android API 29+). The bridge does not monitor battery percentage, network type, audio routes or interruptions. Telemetry adds no runtime permission prompt. The RN package logger and native audio diagnostics stay local.
+
+Use `room.emitTelemetryEvent(name, attributes?)` to record an app event and `room.setTelemetryAttribute(key, value)` to correlate records. Pass `null` to remove an attribute. Disconnecting retires the connection’s attributes. Reapply them before connecting the same Room again. Choose values suitable for your Cloud project. Credential masking in diagnostic text cannot remove arbitrary personal information.
+
+The SDK caches pending batches in the app's private cache directory for replay to the originating project. The OS may evict them. The SDK checks for files older than 24 hours at cache startup and on writes. This local cache limit is independent of Cloud retention.
+
+Call `disableTelemetry()` from `@livekit/react-native` on every launch before creating a Room to opt out. It also stops collection for existing Rooms and attempts to delete unsent batches. An upload already in flight may finish. The native cache records purge intent before deleting batches. When deletion fails, later launches retry before exposing cached data. If the OS refuses both the intent and deletion, an enabled launch may replay old batches. Continue calling `disableTelemetry()` on every opted-out launch.
+
+Include your app's use of these diagnostics and custom values in your store disclosures. [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [Google Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)
+
 ## Audio sessions
 
 As seen in the above example, we've introduced a class `AudioSession` that helps
