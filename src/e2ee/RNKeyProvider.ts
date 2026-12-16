@@ -1,6 +1,7 @@
 import { BaseKeyProvider, type KeyProviderOptions } from 'livekit-client';
 import {
   RTCFrameCryptorFactory,
+  RTCKeyDerivationAlgorithm,
   RTCKeyProvider,
   type RTCKeyProviderOptions,
 } from '@livekit/react-native-webrtc';
@@ -12,12 +13,17 @@ const defaultRatchetWindowSize = 16;
 const defaultFailureTolerance = -1;
 const defaultKeyRingSize = 16;
 const defaultDiscardFrameWhenCryptorNotReady = false;
+const defaultKeyDerivationAlgorithm = RTCKeyDerivationAlgorithm.PBKDF2;
 
 /**
  * Options for construction an RNKeyProvider
  */
 export type RNKeyProviderOptions = KeyProviderOptions & {
   uncryptedMagicBytes?: string | Uint8Array;
+  /**
+   * How keys set on this provider are derived. Defaults to PBKDF2, which livekit-client uses for string keys; use HKDF to match livekit-client's raw `Uint8Array` keys.
+   */
+  keyDerivationAlgorithm?: RTCKeyDerivationAlgorithm;
 };
 
 /**
@@ -37,6 +43,8 @@ export default class RNKeyProvider extends BaseKeyProvider {
       keyringSize: options.keyringSize ?? defaultKeyRingSize,
       discardFrameWhenCryptorNotReady: defaultDiscardFrameWhenCryptorNotReady,
       keySize: options.keySize ?? defaultKeySize,
+      keyDerivationAlgorithm:
+        options.keyDerivationAlgorithm ?? defaultKeyDerivationAlgorithm,
     };
 
     let magicBytes = options.uncryptedMagicBytes ?? defaultMagicBytes;
