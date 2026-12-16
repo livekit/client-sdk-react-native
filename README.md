@@ -538,6 +538,41 @@ For apps planning to use CallKit to handle incoming calls in the background, [it
 `RTCAudioSession.audioSessionDidActivate/Deactivate` when the call provider activates/deactivates
 the audio session.](https://github.com/livekit/react-native-webrtc/blob/master/Documentation/iOSInstallation.md#callkit)
 
+## FlexFEC
+
+FlexFEC forward error correction sends repair packets alongside a video track, so the receiver can recover lost packets without waiting for a retransmission.
+
+FlexFEC is on by default. The native setup call enables it for the whole process, since WebRTC reads it only once at startup. Pass `enableFlexFec = false` (Android) or call `setupWithFlexFecEnabled:NO` (iOS) only to keep FlexFEC out of every connection:
+
+```kotlin
+// Android
+LiveKitReactNative.setup(this, AudioType.CommunicationAudioType(), enableFlexFec = false)
+```
+
+```swift
+// iOS
+LivekitReactNative.setup(enableFlexFec: false)
+```
+
+To turn FlexFEC off for a single room, set the room-level switch `flexFec` in the `RoomOptions` of `livekit-client`. With it off, the room negotiates no `flexfec-03` in either direction, so its published video sends no repair packets:
+
+```ts
+const room = new Room({ flexFec: false });
+```
+
+With FlexFEC on, video tracks published without simulcast send repair packets at a rate WebRTC adapts to the reported packet loss. To choose the protection yourself, call `setPublishFecProtection` after publishing, at any time and without renegotiation:
+
+```ts
+import { setPublishFecProtection } from '@livekit/react-native';
+
+await room.localParticipant.publishTrack(videoTrack, { simulcast: false });
+await setPublishFecProtection(videoTrack, { mode: 'minimum', level: 'medium' });
+```
+
+The protection carries over to the track's backup codec and to republishing after a reconnect, and `getPublishFecProtection` returns it. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
+
+Subscribed video tracks are handled by `livekit-client`: with the room-level switch on, it requests adaptive protection for them, and `RemoteTrackPublication.setFecProtection` changes it per track.
+
 ## Troubleshooting
 
 #### Cannot read properties of undefined (reading 'split')
