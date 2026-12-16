@@ -542,19 +542,25 @@ the audio session.](https://github.com/livekit/react-native-webrtc/blob/master/D
 
 FlexFEC forward error correction sends repair packets alongside a video track, so the receiver can recover lost packets without waiting for a retransmission.
 
-Sending FlexFEC from published video is off by default. Enable it in the native setup call, since WebRTC reads it only once at startup:
+FlexFEC is on by default. The native setup call enables it for the whole process, since WebRTC reads it only once at startup. Pass `enableFlexFec = false` (Android) or call `setupWithFlexFecEnabled:NO` (iOS) only to keep FlexFEC out of every connection:
 
 ```kotlin
 // Android
-LiveKitReactNative.setup(this, AudioType.CommunicationAudioType(), enableFlexFec = true)
+LiveKitReactNative.setup(this, AudioType.CommunicationAudioType(), enableFlexFec = false)
 ```
 
 ```swift
 // iOS
-LivekitReactNative.setup(enableFlexFec: true)
+LivekitReactNative.setup(enableFlexFec: false)
 ```
 
-With FlexFEC enabled, video tracks published without simulcast send repair packets at a rate WebRTC adapts to the reported packet loss. To choose the protection yourself, call `setPublishFecProtection` after publishing:
+To turn FlexFEC off for a single room, set the room-level switch `flexFec` in the `RoomOptions` of `livekit-client`. With it off, the room negotiates no `flexfec-03` in either direction, so its published video sends no repair packets:
+
+```ts
+const room = new Room({ flexFec: false });
+```
+
+With FlexFEC on, video tracks published without simulcast send repair packets at a rate WebRTC adapts to the reported packet loss. To choose the protection yourself, call `setPublishFecProtection` after publishing, at any time and without renegotiation:
 
 ```ts
 import { setPublishFecProtection } from '@livekit/react-native';
@@ -563,9 +569,9 @@ await room.localParticipant.publishTrack(videoTrack, { simulcast: false });
 await setPublishFecProtection(videoTrack, { mode: 'minimum', level: 'medium' });
 ```
 
-The protection carries over to the track's backup codec and to republishing after a reconnect. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
+The protection carries over to the track's backup codec and to republishing after a reconnect, and `getPublishFecProtection` returns it. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
 
-Receiving FlexFEC needs no setup: request protection for a subscribed track with `RemoteTrackPublication.setFecProtection` from `livekit-client`.
+Subscribed video tracks are handled by `livekit-client`: with the room-level switch on, it requests adaptive protection for them, and `RemoteTrackPublication.setFecProtection` changes it per track.
 
 ## Troubleshooting
 

@@ -62,18 +62,20 @@ object LiveKitReactNative {
      * Must be called from your [Application.onCreate] method before any other react-native
      * initialization.
      *
-     * @param enableFlexFec Enables sending FlexFEC forward error correction for published video.
-     * When enabled, video tracks published without simulcast offer `flexfec-03` and can send
-     * repair packets to the server, at a rate WebRTC adapts to the reported packet loss unless
-     * `setPublishFecProtection` sets one. Disabled by default. Receiving needs no switch: WebRTC
-     * always accepts `flexfec-03` on subscribed video tracks.
+     * @param enableFlexFec Enables sending FlexFEC forward error correction for published video,
+     * for the whole process. When enabled, video tracks published without simulcast offer
+     * `flexfec-03` and can send repair packets to the server, at a rate WebRTC adapts to the
+     * reported packet loss unless `setPublishFecProtection` sets one. Enabled by default. Turn
+     * FlexFEC off for a single room with `RoomOptions.flexFec` instead; pass `false` here only
+     * to keep it out of every peer connection. Receiving needs no switch: WebRTC always accepts
+     * `flexfec-03` on subscribed video tracks.
      */
     @JvmStatic
     @JvmOverloads
     fun setup(
         context: Context,
         audioType: AudioType = AudioType.CommunicationAudioType(),
-        enableFlexFec: Boolean = false,
+        enableFlexFec: Boolean = true,
     ) {
         _audioRecordSamplesDispatcher = AudioRecordSamplesDispatcher()
 

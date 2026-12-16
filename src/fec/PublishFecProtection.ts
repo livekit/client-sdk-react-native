@@ -65,8 +65,10 @@ let warnedUnsupported = false;
  * packet loss.
  *
  * Repair packets are only sent when FlexFEC was negotiated, which requires
- * enabling it in the native `setup` call and a server with upstream FlexFEC
- * enabled. WebRTC does not protect simulcast tracks with FlexFEC, so this only
+ * FlexFEC enabled in the native `setup` call (the default), the room-level
+ * switch `RoomOptions.flexFec` of livekit-client on (the default) and a server
+ * with upstream FlexFEC enabled. In a room with the switch off nothing is
+ * negotiated, so the protection set here has no effect. WebRTC does not protect simulcast tracks with FlexFEC, so this only
  * takes effect for a track published with `simulcast: false`, or with an SVC
  * codec. Repair packets are sent out of the track's own bitrate, so more
  * protection leaves less bitrate for the video itself.
@@ -78,6 +80,16 @@ let warnedUnsupported = false;
  * await setPublishFecProtection(track, { mode: 'minimum', level: 'medium' });
  * ```
  */
+/**
+ * The FlexFEC protection a published video track sends, as set with
+ * {@link setPublishFecProtection}, or `adaptive`, WebRTC's default, when it
+ * was never set.
+ */
+export function getPublishFecProtection(track: LocalVideoTrack): FecProtection {
+  const protection = requestedProtection.get(track);
+  return protection ? { ...protection } : { mode: 'adaptive' };
+}
+
 export async function setPublishFecProtection(
   track: LocalVideoTrack,
   protection: FecProtection

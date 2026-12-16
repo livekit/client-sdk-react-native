@@ -6,7 +6,7 @@
 @implementation LivekitReactNative
 
 +(void)setup {
-    [self setupWithFlexFecEnabled:NO];
+    [self setupWithFlexFecEnabled:YES];
 }
 
 +(void)setupWithFlexFecEnabled:(BOOL)enableFlexFec {

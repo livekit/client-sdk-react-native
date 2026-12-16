@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { LocalVideoTrack } from 'livekit-client';
-import { setPublishFecProtection } from '../fec/PublishFecProtection';
+import {
+  getPublishFecProtection,
+  setPublishFecProtection,
+} from '../fec/PublishFecProtection';
 import { log } from '../logger';
 
 type Params = Record<string, unknown> & {
@@ -215,5 +218,26 @@ describe('setPublishFecProtection', () => {
     await expect(
       setPublishFecProtection(asTrack(audio), { mode: 'adaptive' })
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('getPublishFecProtection', () => {
+  it('is adaptive until a protection is set', () => {
+    expect(getPublishFecProtection(asTrack(new FakeTrack()))).toEqual({
+      mode: 'adaptive',
+    });
+  });
+
+  it('returns the protection last set, switched at any time', async () => {
+    const track = new FakeTrack();
+    track.sender = new FakeSender();
+    await setPublishFecProtection(asTrack(track), {
+      mode: 'fixed',
+      level: 'high',
+    });
+    await setPublishFecProtection(asTrack(track), { mode: 'disabled' });
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'disabled',
+    });
   });
 });
