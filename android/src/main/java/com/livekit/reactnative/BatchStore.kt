@@ -11,8 +11,8 @@ import java.io.IOException
  *
  * Batch ids sort oldest-first as plain strings. File metadata supplies the size and age.
  * Writes go to a temporary name and are renamed into place, so a crash never leaves half a batch
- * readable. Eviction is oldest-first above the byte, count and age budgets — and one batch always
- * survives, because a cache that prunes itself empty is worse than one that is slightly too big.
+ * readable. A batch larger than the byte budget returns its own id as evicted. Admitted batches
+ * are pruned oldest-first according to the byte, count and age budgets.
  */
 internal class BatchStore(
     private val directory: File,
@@ -45,6 +45,7 @@ internal class BatchStore(
     fun put(id: String, body: ByteArray): List<String> = synchronized(lock) {
         finishSplit()
         val destination = file(id) ?: throw IOException("invalid batch id")
+        if (body.size > maxBytes) return listOf(id)
         // The system may clear cacheDir while the app is not running.
         directory.mkdirs()
         val temporary = File(directory, "$id.tmp")

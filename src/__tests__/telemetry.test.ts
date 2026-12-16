@@ -128,9 +128,23 @@ describe('registerTelemetry', () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
+  it('purges native batches on an opted-out launch with an older client', () => {
+    const { registerTelemetry, disableTelemetry, NativeModules } = load({
+      getLogger: currentClient().getLogger,
+    });
+    const native = mockNative(NativeModules);
+    native.batchStoreClear.mockReturnValueOnce(false);
+    disableTelemetry();
+    registerTelemetry();
+    expect(native.batchStoreClear).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards disableTelemetry to livekit-client', () => {
     const client = currentClient();
-    load(client).disableTelemetry();
+    const { NativeModules, disableTelemetry } = load(client);
+    const native = mockNative(NativeModules);
+    disableTelemetry();
+    expect(native.batchStoreClear).not.toHaveBeenCalled();
     expect(client.disableTelemetry).toHaveBeenCalledTimes(1);
   });
 
@@ -311,6 +325,7 @@ describe('the host device observer', () => {
       configureTelemetryHost,
       NativeModules,
       AppState,
+      DeviceEventEmitter,
       Platform,
     } = load();
     mockNative(NativeModules);
@@ -319,6 +334,13 @@ describe('the host device observer', () => {
     const report = jest.fn();
     hostOf(configureTelemetryHost).observeDevice!(report);
     const onAppState = AppState.addEventListener.mock.calls[0][1];
+    DeviceEventEmitter.emit('LK_DEVICE_STATE', {
+      id: 1,
+      state: { memory: 'critical' },
+    });
+    expect(report).toHaveBeenLastCalledWith({ memory: 'critical' });
+    onAppState('active');
+    expect(report).toHaveBeenLastCalledWith({ appState: 'foreground' });
     onAppState('background');
     expect(report).toHaveBeenLastCalledWith({ appState: 'background' });
     onAppState('active');

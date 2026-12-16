@@ -67,13 +67,16 @@ function startDeviceState(
 function observeDevice(
   report: (state: TelemetryDeviceState) => void
 ): () => void {
+  let previousState: AppStateStatus | null = null;
   const reportAppState = (status: AppStateStatus | null) => {
     if (status !== 'background' && status !== 'active' && status !== 'inactive')
       return;
+    const resumed = previousState === 'background' && status === 'active';
+    previousState = status;
     report({
       appState: status === 'background' ? 'background' : 'foreground',
       // Android never signals the end of memory pressure.
-      ...(Platform.OS === 'android' && status === 'active'
+      ...(Platform.OS === 'android' && resumed
         ? { memory: 'normal' as const }
         : {}),
     });
@@ -134,5 +137,14 @@ export function registerTelemetry(options: { endpoint?: string } = {}) {
  * @public
  */
 export function disableTelemetry(): void {
-  client.disableTelemetry?.();
+  if (client.disableTelemetry) {
+    client.disableTelemetry();
+    return;
+  }
+  // An older JS client can still be running against a populated native cache.
+  try {
+    nativeBatchStore()?.clear();
+  } catch {
+    // The native store retries a recorded purge when storage becomes accessible.
+  }
 }

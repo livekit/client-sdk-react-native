@@ -7,7 +7,7 @@ fun main(args: Array<String>) {
     val store = BatchStore(File(root, "queue"), File(root, "purge"), 16, 4, 86400000)
     try {
         when (args[1]) {
-            "put" -> store.put(args[2], args[3].toByteArray())
+            "put" -> println(store.put(args[2], args[3].toByteArray()).joinToString(","))
             "list" -> println(store.pending().joinToString(","))
             "read" -> println(store.read(args[2])?.decodeToString() ?: "-")
             "replace" -> println(store.replace(args[2], mapOf(

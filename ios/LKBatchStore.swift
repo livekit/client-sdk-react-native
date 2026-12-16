@@ -7,8 +7,8 @@ import Foundation
  *
  * Batch ids sort oldest-first as plain strings. File metadata supplies the size and age.
  * Writes go to a temporary name and are renamed into place, so a crash never leaves half a batch
- * readable. Eviction is oldest-first above the byte, count and age budgets — and one batch always
- * survives, because a cache that prunes itself empty is worse than one that is slightly too big.
+ * readable. A batch larger than the byte budget returns its own id as evicted. Admitted batches
+ * are pruned oldest-first according to the byte, count and age budgets.
  */
 @objc(LKBatchStore)
 public class LKBatchStore: NSObject {
@@ -48,6 +48,7 @@ public class LKBatchStore: NSObject {
         defer { Self.lock.unlock() }
         try finishSplit()
         guard let destination = url(id) else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard body.count <= maxBytes else { return [id] }
         // The system may purge Caches while the app is not running.
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let temporary = directory.appendingPathComponent("\(id).tmp")

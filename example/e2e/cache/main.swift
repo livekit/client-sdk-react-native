@@ -8,7 +8,7 @@ let store = LKBatchStore(directory: root.appendingPathComponent("queue"),
 do {
     switch args[1] {
     case "put":
-        _ = try store.put(id: args[2], body: Data(args[3].utf8))
+        print(try store.put(id: args[2], body: Data(args[3].utf8)).joined(separator: ","))
     case "list":
         print(try store.pending().joined(separator: ","))
     case "read":

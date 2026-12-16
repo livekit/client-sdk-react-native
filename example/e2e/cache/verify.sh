@@ -19,6 +19,12 @@ case "$1" in
 esac
 run() { "${cache[@]}" "$@"; }
 
+# Over budget by one byte: account for the incoming id without displacing a durable neighbor.
+[[ $(run put oversized 01234567890123456) == oversized && $(run list) == "" ]] || exit 1
+[[ $(run put boundary 0123456789012345) == "" ]] || exit 1
+[[ $(run put oversized 01234567890123456) == oversized && $(run list) == boundary ]] || exit 1
+[[ $(run read boundary) == 0123456789012345 && $(run remove boundary) == ok ]] || exit 1
+
 run put parent ab
 run put neighbor c
 [[ $(run replace parent neighbor a right b) == false ]]
