@@ -145,6 +145,7 @@ export function disableTelemetry(): void {
   try {
     nativeBatchStore()?.clear();
   } catch {
-    // The native store retries a recorded purge when storage becomes accessible.
+    // Native storage can retry only if it recorded the purge intent. Call disableTelemetry()
+    // on every opted-out launch.
   }
 }

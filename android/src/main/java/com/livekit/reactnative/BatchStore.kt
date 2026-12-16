@@ -5,14 +5,12 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
- * A directory of batches, mirroring the Rust core's `FileCache` so that a React Native app keeps
- * the caching semantics an iOS or Android app gets: a batch is written before the network is
- * tried, survives the process, and is removed only once the collector has taken it.
+ * Stores batches on disk before upload. A temporary file is renamed into place so readers see
+ * only complete batches. Batch ids sort oldest-first, and file metadata supplies size and age.
  *
- * Batch ids sort oldest-first as plain strings. File metadata supplies the size and age.
- * Writes go to a temporary name and are renamed into place, so a crash never leaves half a batch
- * readable. A batch larger than the byte budget returns its own id as evicted. Admitted batches
- * are pruned oldest-first according to the byte, count and age budgets.
+ * This store refuses a new batch larger than the entire byte budget and returns its id as evicted.
+ * Rust's `FileCache` writes it and keeps the newest batch even when it alone exceeds the budget.
+ * Admitted batches here are pruned by age, then oldest-first to meet the byte and count limits.
  */
 internal class BatchStore(
     private val directory: File,
