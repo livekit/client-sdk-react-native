@@ -51,21 +51,25 @@ const protectionFactors: Record<FecProtectionLevel, number> = {
 };
 
 const requestedProtection = new WeakMap<LocalVideoTrack, FecProtection>();
-const appliedProtection = new WeakMap<LocalVideoTrack, FecProtection>();
+// Keyed by sender, not by track: a track without a sender (after unpublishing)
+// or with a replacement sender that never accepted the request reports
+// adaptive, not the protection of the sender it no longer has.
+const appliedProtection = new WeakMap<RtpSender, FecProtection>();
 const hookedTracks = new WeakSet<LocalVideoTrack>();
 let warnedUnsupported = false;
 
 /**
- * The FlexFEC protection a published video track sends: the last protection
- * set with {@link setPublishFecProtection} that was applied to the track's
- * sender, or `adaptive`, WebRTC's default, when none was. A request that the
- * sender rejected, that the native module dropped (an older
- * `@livekit/react-native-webrtc`), or that was made before the track had a
- * sender, is not reported until it is applied. The request itself is kept and
- * applied to later senders.
+ * The FlexFEC protection the track's current sender applies: the last protection
+ * set with {@link setPublishFecProtection} that the sender accepted, or
+ * `adaptive`, WebRTC's default, when none was. A track without a sender reports
+ * `adaptive`. A request that the sender rejected, that the native module
+ * dropped (an older `@livekit/react-native-webrtc`), or that was made before the
+ * track had a sender, is not reported until it is applied. The request itself
+ * is kept and applied to later senders.
  */
 export function getPublishFecProtection(track: LocalVideoTrack): FecProtection {
-  const protection = appliedProtection.get(track);
+  const sender: RtpSender | undefined = track.sender;
+  const protection = sender ? appliedProtection.get(sender) : undefined;
   return protection ? { ...protection } : { mode: 'adaptive' };
 }
 
@@ -162,6 +166,7 @@ async function applyProtection(
   }
 
   if (!sender.getParameters().fecProtection) {
+    appliedProtection.delete(sender);
     if (!warnedUnsupported) {
       warnedUnsupported = true;
       log.warn(
@@ -171,7 +176,7 @@ async function applyProtection(
     return;
   }
   if (primary) {
-    appliedProtection.set(track, { ...protection });
+    appliedProtection.set(sender, { ...protection });
   }
 }
 

@@ -302,4 +302,47 @@ describe('getPublishFecProtection', () => {
       level: 'medium',
     });
   });
+
+  it('is adaptive once the track loses its sender', async () => {
+    const track = new FakeTrack();
+    track.sender = new FakeSender();
+    await setPublishFecProtection(asTrack(track), {
+      mode: 'fixed',
+      level: 'low',
+    });
+
+    track.sender = undefined;
+
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'adaptive',
+    });
+  });
+
+  it('is adaptive when a replacement sender rejects the queued request', async () => {
+    const warn = jest.spyOn(log, 'warn').mockImplementation(() => {});
+    const track = new FakeTrack();
+    track.sender = new FakeSender();
+    await setPublishFecProtection(asTrack(track), {
+      mode: 'fixed',
+      level: 'low',
+    });
+
+    // Unpublished: no sender, so the request is only queued.
+    track.sender = undefined;
+    await setPublishFecProtection(asTrack(track), { mode: 'disabled' });
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'adaptive',
+    });
+
+    const republished = new FakeSender();
+    republished.fail = true;
+    track.sender = republished;
+    await flush();
+
+    expect(republished.cache.fecProtection).toBeNull();
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'adaptive',
+    });
+    warn.mockRestore();
+  });
 });
