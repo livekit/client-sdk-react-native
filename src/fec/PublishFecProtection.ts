@@ -51,8 +51,23 @@ const protectionFactors: Record<FecProtectionLevel, number> = {
 };
 
 const requestedProtection = new WeakMap<LocalVideoTrack, FecProtection>();
+const appliedProtection = new WeakMap<LocalVideoTrack, FecProtection>();
 const hookedTracks = new WeakSet<LocalVideoTrack>();
 let warnedUnsupported = false;
+
+/**
+ * The FlexFEC protection a published video track sends: the last protection
+ * set with {@link setPublishFecProtection} that was applied to the track's
+ * sender, or `adaptive`, WebRTC's default, when none was. A request that the
+ * sender rejected, that the native module dropped (an older
+ * `@livekit/react-native-webrtc`), or that was made before the track had a
+ * sender, is not reported until it is applied. The request itself is kept and
+ * applied to later senders.
+ */
+export function getPublishFecProtection(track: LocalVideoTrack): FecProtection {
+  const protection = appliedProtection.get(track);
+  return protection ? { ...protection } : { mode: 'adaptive' };
+}
 
 /**
  * Sets the proactive FlexFEC protection that this client sends with a
@@ -68,10 +83,15 @@ let warnedUnsupported = false;
  * FlexFEC enabled in the native `setup` call (the default), the room-level
  * switch `RoomOptions.flexFec` of livekit-client on (the default) and a server
  * with upstream FlexFEC enabled. In a room with the switch off nothing is
- * negotiated, so the protection set here has no effect. WebRTC does not protect simulcast tracks with FlexFEC, so this only
- * takes effect for a track published with `simulcast: false`, or with an SVC
- * codec. Repair packets are sent out of the track's own bitrate, so more
- * protection leaves less bitrate for the video itself.
+ * negotiated, so the protection set here has no effect. WebRTC does not
+ * protect simulcast tracks with FlexFEC, so this only takes effect for a track
+ * published with `simulcast: false`, or with an SVC codec. Repair packets are
+ * sent out of the track's own bitrate, so more protection leaves less bitrate
+ * for the video itself.
+ *
+ * The request is remembered and applied to senders created later, even when
+ * it could not be applied to the current one. Read what is applied with
+ * {@link getPublishFecProtection}.
  *
  * ```ts
  * const publication = await room.localParticipant.publishTrack(track, {
@@ -80,16 +100,6 @@ let warnedUnsupported = false;
  * await setPublishFecProtection(track, { mode: 'minimum', level: 'medium' });
  * ```
  */
-/**
- * The FlexFEC protection a published video track sends, as set with
- * {@link setPublishFecProtection}, or `adaptive`, WebRTC's default, when it
- * was never set.
- */
-export function getPublishFecProtection(track: LocalVideoTrack): FecProtection {
-  const protection = requestedProtection.get(track);
-  return protection ? { ...protection } : { mode: 'adaptive' };
-}
-
 export async function setPublishFecProtection(
   track: LocalVideoTrack,
   protection: FecProtection
@@ -100,15 +110,16 @@ export async function setPublishFecProtection(
   requestedProtection.set(track, { ...protection });
   hookNewSenders(track);
 
-  const senders: (RtpSender | undefined)[] = [track.sender];
-  for (const info of track.simulcastCodecs.values()) {
-    senders.push(info.sender);
-  }
   // One sender at a time, like livekit-client does for its own parameter
-  // updates.
-  for (const sender of senders) {
-    if (sender) {
-      await applyProtection(track, sender);
+  // updates. The track's own sender decides what is reported as applied.
+  const sender: RtpSender | undefined = track.sender;
+  if (sender) {
+    await applyProtection(track, sender, true);
+  }
+  for (const info of track.simulcastCodecs.values()) {
+    const backup: RtpSender | undefined = info.sender;
+    if (backup) {
+      await applyProtection(track, backup, false);
     }
   }
 }
@@ -129,7 +140,8 @@ function toNative(protection: FecProtection): NativeFecProtection {
 
 async function applyProtection(
   track: LocalVideoTrack,
-  sender: RtpSender
+  sender: RtpSender,
+  primary: boolean
 ): Promise<void> {
   const protection = requestedProtection.get(track);
   if (!protection) {
@@ -149,11 +161,17 @@ async function applyProtection(
     return;
   }
 
-  if (!sender.getParameters().fecProtection && !warnedUnsupported) {
-    warnedUnsupported = true;
-    log.warn(
-      'FEC protection is not supported by this version of @livekit/react-native-webrtc'
-    );
+  if (!sender.getParameters().fecProtection) {
+    if (!warnedUnsupported) {
+      warnedUnsupported = true;
+      log.warn(
+        'FEC protection is not supported by this version of @livekit/react-native-webrtc'
+      );
+    }
+    return;
+  }
+  if (primary) {
+    appliedProtection.set(track, { ...protection });
   }
 }
 
@@ -184,7 +202,7 @@ function hookNewSenders(track: LocalVideoTrack) {
     set(this: LocalVideoTrack, sender: RtpSender | undefined) {
       setSender.call(this, sender);
       if (sender) {
-        applyProtection(this, sender);
+        applyProtection(this, sender, true);
       }
     },
   });
@@ -196,7 +214,7 @@ function hookNewSenders(track: LocalVideoTrack) {
   ) {
     await setSimulcastTrackSender.apply(this, args);
     const sender: RtpSender = args[1];
-    await applyProtection(this, sender);
+    await applyProtection(this, sender, false);
   };
 }
 

@@ -569,7 +569,7 @@ await room.localParticipant.publishTrack(videoTrack, { simulcast: false });
 await setPublishFecProtection(videoTrack, { mode: 'minimum', level: 'medium' });
 ```
 
-The protection carries over to the track's backup codec and to republishing after a reconnect, and `getPublishFecProtection` returns it. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
+The protection carries over to the track's backup codec and to republishing after a reconnect, and `getPublishFecProtection` returns the protection that was applied to the track's sender, or `adaptive`. A request that the sender rejects, or that an older `@livekit/react-native-webrtc` drops, is not reported, but it is kept and applied to later senders. Repair packets are only sent to a server with upstream FlexFEC enabled, and WebRTC does not protect simulcast tracks with FlexFEC.
 
 Subscribed video tracks are handled by `livekit-client`: with the room-level switch on, it requests adaptive protection for them, and `RemoteTrackPublication.setFecProtection` changes it per track.
 

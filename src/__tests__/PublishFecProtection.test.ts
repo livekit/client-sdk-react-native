@@ -240,4 +240,66 @@ describe('getPublishFecProtection', () => {
       mode: 'disabled',
     });
   });
+
+  it('keeps reporting the applied protection when setting fails', async () => {
+    const warn = jest.spyOn(log, 'warn').mockImplementation(() => {});
+    const track = new FakeTrack();
+    const sender = new FakeSender();
+    track.sender = sender;
+    await setPublishFecProtection(asTrack(track), {
+      mode: 'fixed',
+      level: 'low',
+    });
+
+    sender.fail = true;
+    await setPublishFecProtection(asTrack(track), { mode: 'disabled' });
+
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'fixed',
+      level: 'low',
+    });
+
+    // The request is kept for the next sender.
+    const republished = new FakeSender();
+    track.sender = republished;
+    await flush();
+    expect(republished.cache.fecProtection?.mode).toBe('disabled');
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'disabled',
+    });
+    warn.mockRestore();
+  });
+
+  it('stays adaptive when the native module drops the protection', async () => {
+    const warn = jest.spyOn(log, 'warn').mockImplementation(() => {});
+    const track = new FakeTrack();
+    const sender = new FakeSender();
+    sender.supportsFec = false;
+    track.sender = sender;
+
+    await setPublishFecProtection(asTrack(track), { mode: 'disabled' });
+
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'adaptive',
+    });
+    warn.mockRestore();
+  });
+
+  it('reports the request once the track gets a sender', async () => {
+    const track = new FakeTrack();
+    await setPublishFecProtection(asTrack(track), {
+      mode: 'minimum',
+      level: 'medium',
+    });
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'adaptive',
+    });
+
+    track.sender = new FakeSender();
+    await flush();
+    expect(getPublishFecProtection(asTrack(track))).toEqual({
+      mode: 'minimum',
+      level: 'medium',
+    });
+  });
 });
