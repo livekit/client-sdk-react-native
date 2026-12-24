@@ -51,6 +51,8 @@ Remember to add tests for your change if possible. Run the unit tests by:
 yarn test
 ```
 
+End-to-end tests drive the example app with Detox against a local LiveKit server (`livekit-server --dev`). See [example/e2e/README.md](/example/e2e/README.md).
+
 To edit the Objective-C files, open `example/ios/LivekitReactNativeExample.xcworkspace` in XCode and find the source files at `Pods > Development Pods > livekit-react-native`.
 
 To edit the Kotlin files, open `example/android` in Android studio and find the source files at `livekitreactnative` under `Android`.
