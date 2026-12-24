@@ -33,6 +33,13 @@ export default defineConfig([
     },
   },
   {
-    ignores: ['node_modules/', 'lib/', 'docs/', 'src/polyfills/', '**/.yalc/'],
+    ignores: [
+      'node_modules/',
+      'lib/',
+      'docs/',
+      'src/polyfills/',
+      '**/.yalc/',
+      'example/artifacts/',
+    ],
   },
 ]);

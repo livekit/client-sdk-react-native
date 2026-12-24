@@ -90,6 +90,9 @@ export const PreJoinPage = ({
           borderColor: colors.border,
           ...styles.input,
         }}
+        testID="url-input"
+        autoCapitalize="none"
+        autoCorrect={false}
         onChangeText={setUrl}
         value={url}
       />
@@ -101,6 +104,9 @@ export const PreJoinPage = ({
           borderColor: colors.border,
           ...styles.input,
         }}
+        testID="token-input"
+        autoCapitalize="none"
+        autoCorrect={false}
         onChangeText={setToken}
         value={token}
       />
@@ -116,6 +122,7 @@ export const PreJoinPage = ({
       <View style={styles.spacer} />
 
       <Button
+        testID="connect-button"
         title="Connect"
         onPress={() => {
           navigation.push('RoomPage', {

@@ -7,7 +7,12 @@
     "android": "react-native run-android",
     "ios": "react-native run-ios",
     "start": "react-native start",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "e2e:server": "livekit-server --dev --bind 0.0.0.0",
+    "e2e:build:ios": "detox build -c ios.sim.debug",
+    "e2e:test:ios": "detox test -c ios.sim.debug",
+    "e2e:build:android": "detox build -c android.att.debug",
+    "e2e:test:android": "detox test -c android.att.debug"
   },
   "dependencies": {
     "@livekit/react-native-webrtc": "^150.2.0",
@@ -29,6 +34,7 @@
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
+    "@jest/globals": "^30.4.1",
     "@react-native-community/cli": "20.0.0",
     "@react-native-community/cli-platform-android": "20.0.0",
     "@react-native-community/cli-platform-ios": "20.0.0",
@@ -38,6 +44,10 @@
     "@types/fastestsmallesttextencoderdecoder": "^1.0.0",
     "@types/react": "^19.2.0",
     "babel-plugin-module-resolver": "^5.0.2",
+    "detox": "^20.51.4",
+    "jest": "^30.4.2",
+    "jest-environment-node": "^30.4.1",
+    "livekit-server-sdk": "^2.20.2",
     "patch-package": "^8.0.0",
     "react-native-builder-bob": "^0.40.17",
     "react-native-monorepo-config": "^0.3.1"

@@ -15,6 +15,7 @@ import type { RootStackParamList } from './App';
 import { useEffect, useState } from 'react';
 import { RoomControls } from './RoomControls';
 import { ParticipantView } from './ParticipantView';
+import { FecControls } from './FecControls';
 import {
   AudioSession,
   useLocalParticipant,
@@ -186,6 +187,7 @@ const RoomView = ({ navigation, e2ee }: RoomViewProps) => {
       style={styles.container}
       edges={['top', 'bottom', 'left', 'right']}
     >
+      <FecControls />
       {stageView}
       {otherParticipantsView}
       <RoomControls

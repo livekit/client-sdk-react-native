@@ -22,6 +22,10 @@ allprojects {
     repositories {
         google()
         maven { url 'https://www.jitpack.io' }
+        // The Detox Android library ships inside the detox npm package.
+        maven {
+            url(new File(["node", "--print", "require.resolve('detox/package.json')"].execute(null, rootDir).text.trim(), "../Detox-android"))
+        }
     }
 }
 

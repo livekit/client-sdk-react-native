@@ -88,3 +88,6 @@ lib/
 !**/.yarn/versions
 # typedoc output, uploaded to S3 by release.yaml
 docs/
+
+# Detox end-to-end test artifacts and logs
+example/artifacts/
